@@ -168,6 +168,7 @@ export class Engine {
     this.ctx = canvas.getContext("2d");
     this.sim = sim;              // cloned fragment (mutated)
     this.wave = wave;           // {enemies,total,...}
+    this.authoredWaveTotal = wave.total;
     this.cb = callbacks;
     this.speed = 1;
     this.running = false;
@@ -283,6 +284,7 @@ export class Engine {
   }
 
   start() {
+    if (this.running) return;
     this.running = true;
     this.last = performance.now();
     this._loop = this._loop.bind(this);
@@ -1282,7 +1284,9 @@ export class Engine {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.spawnQueue.length) {
       // Keep the battlefield readable: limit concurrent enemies to roughly half a wave.
-      const capInZone = Math.max(4, this.wave.total * 0.5);
+      // Boss reinforcements are runtime additions. Keep them from expanding
+      // the release cap and allowing a summoning boss to grow its own horde.
+      const capInZone = Math.max(4, this.authoredWaveTotal * 0.5);
       if (this.active.length < capInZone) {
         const e = this.spawnQueue.shift();
         e.x = laneX(e._scoutLane ?? pickLane(this, e)); e.y = 10 + Math.random() * 20;
@@ -1581,11 +1585,17 @@ export class Engine {
         if (!target) e.abilityCd = 1;
         else if (e.type === "demon") {
           e.abilityCd = 6;
-          for (let k = 0; k < 2; k++) this.injectEnemy(makeSingleEnemy(this.sim, "skeleton"));
+          if (!e.reinforcementBurstUsed) {
+            e.reinforcementBurstUsed = true;
+            for (let k = 0; k < 2; k++) this.injectEnemy(makeSingleEnemy(this.sim, "skeleton"));
+          }
           this._throwNapalm(e, target);
         } else if (e.type === "imperialNecromancer") {
           e.abilityCd = 8;
-          for (let k = 0; k < 3; k++) this.injectEnemy(makeSingleEnemy(this.sim, "skeleton"));
+          if (!e.reinforcementBurstUsed) {
+            e.reinforcementBurstUsed = true;
+            for (let k = 0; k < 3; k++) this.injectEnemy(makeSingleEnemy(this.sim, "skeleton"));
+          }
           const undeadNearby = this.active.filter((enemy) => enemy !== e && enemy.type === "skeleton" &&
             enemy.hp > 0 && Math.hypot(enemy.x - e.x, enemy.y - e.y) <= 180).length;
           const restored = Math.min(e.maxHp - e.hp, undeadNearby * e.maxHp * 0.015);
@@ -1597,8 +1607,11 @@ export class Engine {
           this._bossShockwave(e, target);
         } else if (e.type === "abyssalMatriarch") {
           e.abilityCd = 8;
-          this.injectEnemy(makeSingleEnemy(this.sim, "stormWraith"));
-          this.injectEnemy(makeSingleEnemy(this.sim, "stormWraith"));
+          if (!e.reinforcementBurstUsed) {
+            e.reinforcementBurstUsed = true;
+            this.injectEnemy(makeSingleEnemy(this.sim, "stormWraith"));
+            this.injectEnemy(makeSingleEnemy(this.sim, "stormWraith"));
+          }
           this._throwEnemyBolt(e, target, e.damage * 1.15, e.color, true);
         } else {
           e.abilityCd = 6;
