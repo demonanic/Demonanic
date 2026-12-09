@@ -66,7 +66,6 @@ This slice consumes a progression value with `level`, available `ap`, and `owned
 
 The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
-
 ## Current owner-approved direction — fresh classless rebuild
 
 The project owner has changed the priority: preserving the old class-based gameplay architecture and existing hero progression is no longer a primary release requirement. Rebuild gameplay around `docs/design/DEMONANIC_PERK_ABILITY_DESIGN_BIBLE_v1.0.md`, the sole authority for perk and ability behavior. New heroes are unclassified and use the bible's shared baseline and Shared Strike. Replace class-based progression and combat assumptions with its universal perk architecture, damage pipeline, caps, combat rules, canonical IDs, prerequisites, signatures, and phase gates. Use fresh disposable test profiles for gameplay validation.
@@ -2155,3 +2154,31 @@ Current branch is `review/mobile-working-copy`, HEAD remains `42a6f78e1e86779571
 
 - Because no installed APK was available, the screenshot's originating binary cannot be established. Install/build the current Android package on the device and verify the existing damaged profile, the displayed paid repair/shortage, resumed spell research, and both discovery modes. If the exact Mage warning persists in that fresh package, capture its screen/build version and inspect the corresponding Android screen path.
 - Gameplay/UI/test changes were committed separately as `8837ef6` (`Restore Library access and spell UI consistency`) and published with the handoff-only commit `35533b7` (`Document Library restoration and spell UI fix`) on `review/mobile-working-copy`. The remote ref was verified at `35533b7eec37fc0daccd8f05bfeabd2d38032eb7`; a final documentation-only correction records this verification. No branch reconciliation, reset, cleanup, rebase, merge, or deployment occurred during this task. The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
+
+## Wave 5 uncontrolled boss reinforcement fix — 2026-12-09
+
+### Root cause and verified production behavior
+
+- `Battle.jsx` creates one production `Engine` from `buildWave(state)` and starts it after the scout countdown. `Engine.update()` releases one queued enemy when its timer expires, then resets the ordinary interval to 0.75 seconds. The opening release is immediate. The queue itself shifts one enemy per eligible update; there was no duplicate `buildWave()` call in this production path.
+- Wave 5's authored roster is 23 enemies for the fresh one-hero test state: 20 generated wave enemies, two Lieutenants, and one Three-Headed Demon. Enemy mix remains the generated basic/specialist mix; no extra elite or boss is added by the fix.
+- The actual flood came from the Demon's boss ability: every six seconds while it had a defender in range, it injected two Skeletons with no lifetime limit. Each injection increased `wave.total`; the active-enemy release cap was half of that growing total, so the repeated ability also raised the concurrency cap and could sustain a larger horde. Prior to this fix there was no upper bound: after `n` successful Demon ability activations the battle had 23 + 2n enemies (assuming both adds remained in the spawned/active battle accounting).
+- The same repeat-without-limit logic existed for later milestone summoners: the Imperial Necromancer injected three Skeletons every eight seconds, and the Abyssal Matriarch injected two Storm Wraiths every eight seconds. The Demon and Necromancer retain their attacks/healing effects, and the Matriarch retains its bolt; only repeat add generation is bounded.
+- `Engine.start()` also previously launched another `requestAnimationFrame` chain each time it was called while already running. Each chain advanced the same spawn timer. Production currently calls it once, but the method is now guarded against duplicate starts.
+
+### Fix and exact after behavior
+
+- `frontend/src/game/engine.js` records the initial authored roster size and uses that fixed number for the concurrent queue release cap. Runtime boss adds cannot expand the queue cap.
+- Each boss can now perform one reinforcement burst per battle: Wave 5 Demon: at most 2 Skeletons; Wave 10 Imperial Necromancer: at most 3 Skeletons; Wave 20 Abyssal Matriarch: at most 2 Storm Wraiths. Wave 5 is therefore 23 authored enemies plus at most one two-Skeleton boss burst (25 total enemies if the boss reaches its summon ability with a defender in range), instead of an unbounded +2 every six seconds. Other boss behavior and enemy variety remain intact.
+- Normal queue scheduling remains one queued enemy immediately, then one every 0.75 seconds while the concurrent cap permits. A blocked spawn attempt keeps the same retry interval. Engine start is idempotent while running.
+- `buildWave()` and authored wave composition were not changed. Wave 4 retains one Lieutenant/no boss; Wave 5 has two Lieutenants and one Demon; Wave 6 has two Lieutenants/no boss. Thus the boss-specific generation cap does not leak into Wave 6 or subsequent authored rosters.
+
+### Files, checks, and limitations
+
+- Changed implementation: `frontend/src/game/engine.js`.
+- Added focused production behavior tests: `frontend/src/game/engine.boss-reinforcements.test.js`.
+- From `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent --runTestsByPath src/game/engine.boss-reinforcements.test.js src/game/logic.wave-composition.test.js src/game/campaignProgressionContent.test.js` — **PASS**, 3 suites / 17 tests. Checks cover Wave 4→5→6 content boundaries, Wave 5 count and unique IDs, immediate then 0.75-second queue release, one-time bounded reinforcement bursts on Demon/Necromancer/Matriarch, ordinary Wave 6 queue release, and duplicate Engine start rejection.
+- From `frontend/`: `REACT_APP_BACKEND_URL=https://demonanic.onrender.com npm run build:android` — **PASS**. Backend guard passed; optimized frontend compiled (232.22 kB JS gzip, 14.16 kB CSS gzip); Capacitor copied web assets and updated Android plugins successfully. Existing Node `fs.F_OK` deprecation warning appeared. The Android frontend was built and synced; no Gradle APK build, install, device playtest, or deployment was run.
+- Repository-root `git diff --check` — **PASS** after the final source and handoff review. After fetching `origin/review/mobile-working-copy`, the current branch was `review/mobile-working-copy`, local HEAD `233a2c5975ef01925160e544d81257f72ed12791`, and the branch was 0 ahead / 0 behind. The handoff-only commit and push were still pending at this checkpoint. Implementation and test edits remain separate from the handoff-only publication. No unrelated progression, prices, equipment, tempering, Library, spells, hero progression, or campaign systems were edited.
+- Remaining limitation: one bounded burst can still create the documented two Wave 5 Skeleton adds (three Necromancer adds / two Matriarch adds on their milestone waves). This preserves each boss's existing summon mechanic while removing its unbounded repeat schedule. Gameplay was verified through focused deterministic Engine tests, not a manual Android device battle.
+
+The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
