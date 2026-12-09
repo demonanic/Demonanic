@@ -51,7 +51,7 @@ function ActionInfo({ id, description, openId, onToggle, children }) {
 export default function TacticalMenu({
   visible = true, open = false, disabled = false, onOpen, onClose,
   heroes = [], selectedHero, onSelectHero, switchDisabled = false, commandMode = "move",
-  onManual, onAuto, onCommandMode, gold = 0,
+  onManual, onAuto, onFullAuto, onCommandMode, gold = 0,
   onRetreat, onRally, onRevive, onDetails, onAbility, abilityStatus = [], onCastSpell, spellStatus = [],
   targetSelection = null, targetFeedback = "", onSelectRangedTarget, onCancelTarget, heroStatuses = [],
   onBeginAbilityTarget, onBeginSpellTarget,
@@ -223,6 +223,15 @@ export default function TacticalMenu({
                     <NeonButton color="magenta" active={isManual} className="!min-h-11 !text-[9px]" onClick={() => onManual?.(selectedHero)} data-testid="tactical-manual">
                       <Crosshair size={13} /> MANUAL
                     </NeonButton>
+                    <NeonButton color="green" active={!isManual && selected?.autonomy?.mode === "full"}
+                      className="col-span-2 !min-h-11 !text-[9px]" onClick={() => onFullAuto?.(selectedHero)} data-testid="tactical-full-auto">
+                      FULL AUTO · COMBAT + BUILD
+                    </NeonButton>
+                    {selected?.autonomy?.mode === "full" && (
+                      <p className="col-span-2 text-center font-mono-g text-[8px] text-emerald-200" data-testid="tactical-auto-focus">
+                        BUILD FOCUS · {selected.autonomy.focusBranch || "AUTO SELECTING"}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => onCommandMode?.("move")}

@@ -83,6 +83,29 @@ describe("bounded classless combat adapter", () => {
     expect(engine.projectiles).toHaveLength(1);
   });
 
+  test("full auto uses Shared Strike and an equipped spell when each is ready", () => {
+    const { engine, hero } = makeEngine();
+    hero.model.autonomy = { mode: "full" };
+    hero.model.spellbook = [{ id: "auto-spark", name: "Auto Spark", element: "fire", manaCost: 10, strength: 1, effect: "direct" }];
+    hero.model.equippedSpells = ["auto-spark"];
+    const target = enemy("full-auto target", hero.x + 100, hero.y, { hp: 1000, maxHp: 1000 });
+    engine.active = [target];
+    expect(hero.model.autonomy.mode).toBe("full");
+    expect(engine.getHeroAbilityStatus(0)[0].available).toBe(true);
+    engine.update(0.01);
+    expect(hero.abilityCooldowns.knight_shield_bash).toBeGreaterThan(0);
+    expect(target.hp).toBeLessThan(1000);
+
+    for (const ability of engine.getHeroAbilityStatus(0)) {
+      if (ability.id !== "shared_strike") hero.abilityCooldowns[ability.id] = 100;
+    }
+    engine.update(0.01);
+    expect(hero.abilityCooldowns.shared_strike).toBeGreaterThan(0);
+    hero.abilityCooldowns.shared_strike = 5;
+    engine.update(0.01);
+    expect(hero.spellCooldowns["auto-spark"]).toBeGreaterThan(0);
+  });
+
   test("allocated Attack and Agility feed classless damage and evasion derivation", () => {
     const allocated = createHeroModel({ id: "allocated" });
     allocated.combat.stats.attack = 11;

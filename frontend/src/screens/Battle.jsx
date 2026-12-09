@@ -14,6 +14,7 @@ import {
   activateGuildBlockade, guildBlockadeStatus,
 } from "../game/logic";
 import { stageBattleCompletion } from "../game/battleCompletion";
+import { autoManageClasslessHero, chooseAutoBuildFocus } from "../game/classlessAutoPilot";
 
 export default function Battle() {
   const { state, mutate, setScreen, setLastResult } = useGame();
@@ -292,6 +293,17 @@ export default function Battle() {
     if (engineRef.current.setHeroManual(i, true)) {
       if (simRef.current?.heroes[i]) simRef.current.heroes[i].manual = true;
       if (state.heroes[i]) state.heroes[i].manual = true;
+      if (engineRef.current.heroes[i]?.model) engineRef.current.heroes[i].model.autonomy = { ...(engineRef.current.heroes[i].model.autonomy || {}), mode: "combat" };
+      if (state.heroes[i]) state.heroes[i].autonomy = { ...(state.heroes[i].autonomy || {}), mode: "combat" };
+      const identity = state.heroes[i]?.identity?.id;
+      const legacyId = state.heroes[i]?.id;
+      mutate((draft) => {
+        const hero = draft.heroes?.[i];
+        if (hero && (identity ? hero.identity?.id === identity : hero.id === legacyId)) {
+          hero.manual = true;
+          hero.autonomy = { ...(hero.autonomy || {}), mode: "combat" };
+        }
+      });
       setSelectedManualHero(i);
       engineRef.current.setSelectedHero(i);
       engineRef.current.setTargetSelection(null);
@@ -306,12 +318,54 @@ export default function Battle() {
     if (engineRef.current.setHeroManual(i, false)) {
       if (simRef.current?.heroes[i]) simRef.current.heroes[i].manual = false;
       if (state.heroes[i]) state.heroes[i].manual = false;
+      if (engineRef.current.heroes[i]?.model) engineRef.current.heroes[i].model.autonomy = { ...(engineRef.current.heroes[i].model.autonomy || {}), mode: "combat" };
+      if (state.heroes[i]) state.heroes[i].autonomy = { ...(state.heroes[i].autonomy || {}), mode: "combat" };
+      const identity = state.heroes[i]?.identity?.id;
+      const legacyId = state.heroes[i]?.id;
+      mutate((draft) => {
+        const hero = draft.heroes?.[i];
+        if (hero && (identity ? hero.identity?.id === identity : hero.id === legacyId)) {
+          hero.manual = false;
+          hero.autonomy = { ...(hero.autonomy || {}), mode: "combat" };
+        }
+      });
       if (selectedManualHero === i) setSelectedManualHero(null);
       engineRef.current.setTargetSelection(null);
       setCommandMode("move");
       setTargetFeedback("");
       forceTick((t) => t + 1);
     }
+  };
+
+  const enableFullAuto = (i) => {
+    if (!engineRef.current || !engineRef.current.setHeroManual(i, false)) return;
+    const runtime = engineRef.current.heroes[i];
+    const focusBranch = runtime?.classless ? chooseAutoBuildFocus(runtime.model) : undefined;
+    if (runtime?.model) runtime.model.autonomy = { ...(runtime.model.autonomy || {}), mode: "full", ...(focusBranch ? { focusBranch } : {}) };
+    if (runtime?.ref) runtime.ref.autonomy = { ...(runtime.ref.autonomy || {}), mode: "full", ...(focusBranch ? { focusBranch } : {}) };
+    if (runtime?.classless) {
+      Object.assign(runtime.model, autoManageClasslessHero(runtime.model));
+      engineRef.current.refreshClasslessHeroBuild(i);
+    }
+    if (state.heroes[i]) {
+      state.heroes[i].manual = false;
+      state.heroes[i].autonomy = { ...(state.heroes[i].autonomy || {}), mode: "full", ...(focusBranch ? { focusBranch } : {}) };
+      const heroIdentity = state.heroes[i].identity?.id;
+      const legacyId = state.heroes[i].id;
+      mutate((draft) => {
+        const hero = draft.heroes?.[i];
+        if (hero && (heroIdentity ? hero.identity?.id === heroIdentity : hero.id === legacyId)) {
+          hero.manual = false;
+          hero.autonomy = { ...(hero.autonomy || {}), mode: "full", ...(focusBranch ? { focusBranch } : {}) };
+          if (!hero.cls && hero.combat) Object.assign(hero, autoManageClasslessHero(hero));
+        }
+      });
+    }
+    if (selectedManualHero === i) setSelectedManualHero(null);
+    engineRef.current.setTargetSelection(null);
+    setCommandMode("move");
+    setTargetFeedback("");
+    forceTick((t) => t + 1);
   };
 
   const setBattleCommandMode = (mode) => {
@@ -897,6 +951,7 @@ export default function Battle() {
           switchDisabled={!!pendingActionRef.current}
           onManual={enableManual}
           onAuto={enableAuto}
+          onFullAuto={enableFullAuto}
           onCommandMode={setBattleCommandMode}
           gold={sim?.gold ?? state.gold}
           onRetreat={retreatHero}

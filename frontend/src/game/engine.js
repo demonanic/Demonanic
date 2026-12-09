@@ -1063,6 +1063,13 @@ export class Engine {
     return true;
   }
 
+  refreshClasslessHeroBuild(index) {
+    const hero = this.heroes[index];
+    if (!hero?.classless) return false;
+    hero.d = classlessHeroDerived(hero.model);
+    return true;
+  }
+
   commandHeroAttack(index, target) {
     const h = this.heroes[index];
     if (!h || !h.alive || !target || target.hp <= 0) return false;
@@ -1462,6 +1469,10 @@ export class Engine {
         h.manualTarget = null;
         this._completeTacticalAction(h.i, "cancelled");
         target = null;
+      }
+
+      if (!h.manual && (h.model?.autonomy?.mode === "full" || h.ref?.autonomy?.mode === "full")) {
+        this._runFullAutoActions(h, target);
       }
 
       // Manual heroes hold their current position when they have no target.
@@ -2593,6 +2604,79 @@ export class Engine {
     if (/Guard|Defensive/i.test(cfg)) return pick((e) => e.y, 1);            // closest to keep
     return pick((e) => Math.hypot(e.x - h.x, e.y - h.y), -1);                // nearest (default)
   }
+
+  _runFullAutoActions(h, currentTarget = null) {
+    if (!h?.alive || h.pendingTacticalAction || this.ended) return false;
+    const nearbyThreat = this._nearestEnemy(h.x, h.y, 340);
+    const validTarget = currentTarget || this._selectTarget(h);
+    const abilityStatus = this.getHeroAbilityStatus(h.i);
+    const priorities = new Map([
+      ["F3", 0], ["Jackpot", 0], ["W3", 1], ["T2a", 1], ["Rally", 1],
+      ["H3", 2], ["Crimson Covenant", 2], ["V3a", 2], ["War Cry", 2],
+      ["shared_strike", 3],
+    ]);
+    const abilities = abilityStatus.filter((ability) => ability.available)
+      .sort((a, b) => (priorities.get(a.id) ?? 2) - (priorities.get(b.id) ?? 2));
+    for (const ability of abilities) {
+      const definition = h.classless
+        ? getUnlockedClasslessAbilities(h.model).find((item) => item.id === ability.id)
+        : null;
+      if (ability.id === "shared_strike" && !validTarget) continue;
+      if (definition?.requiresTarget && !validTarget) continue;
+      if (["rally", "T2a", "Rally"].includes(definition?.effect || ability.id)) {
+        const injured = this.heroes.some((ally) => ally.alive && ally.ref.hp < ally.d.maxHp * 0.9);
+        if (!injured) continue;
+      }
+      if (definition?.effect === "interpose") {
+        const endangered = this.heroes.some((ally) => ally.alive && ally.ref.hp < ally.d.maxHp * 0.75);
+        if (!endangered) continue;
+      }
+      if (["untargetable", "vanish"].includes(definition?.effect) && h.ref.hp > h.d.maxHp * 0.55) continue;
+      if (["jackpot", "F3", "Jackpot"].includes(ability.id) && !validTarget) continue;
+      if (["attack_speed_aura", "V3a", "War Cry"].includes(definition?.effect || ability.id) &&
+        this.heroes.filter((ally) => ally.alive && Math.hypot(ally.x - h.x, ally.y - h.y) <= (definition?.range || 8)).length < 2) continue;
+      const targetOption = validTarget ? { enemy: validTarget } : null;
+      const result = this.useHeroAbility(h.i, ability.id, targetOption);
+      if (result === true || result?.ok === true) {
+        // Some legacy self-buffs set manual mode to retain a chase target;
+        // FULL AUTO must keep ownership of the hero after using them.
+        h.manual = false;
+        h.ref.manual = false;
+        h.manualTarget = null;
+        return true;
+      }
+    }
+
+    const canAutoCastSpells = h.classless || h.ref.cls === "mage";
+    const spells = canAutoCastSpells ? this.getHeroSpellStatus(h.i).filter((spell) => spell.available) : [];
+    for (const spell of spells) {
+      if (spell.id === "arcane_ward") {
+        const needsWard = this.heroes.some((ally) => ally.alive && (Number(ally.ref.shield) || 0) < ally.d.maxHp * 0.15 &&
+          (ally.ref.hp < ally.d.maxHp * 0.9 || nearbyThreat));
+        if (!needsWard) continue;
+        if (this.castMageSpell(h.i, spell.id)) return true;
+        continue;
+      }
+      if (spell.targetMode === "area") {
+        let bestPoint = null;
+        let bestCount = 1;
+        for (const enemy of this.active) {
+          if (enemy.hp <= 0 || Math.hypot(enemy.x - h.x, enemy.y - h.y) > spell.range) continue;
+          const preview = this.getMageSpellAreaPreview(h.i, spell.id, enemy.x, enemy.y);
+          if (preview.valid && preview.targets.length > bestCount) {
+            bestPoint = { x: enemy.x, y: enemy.y };
+            bestCount = preview.targets.length;
+          }
+        }
+        if (bestPoint && this.castMageSpell(h.i, spell.id, bestPoint)) return true;
+      } else {
+        const spellTarget = this.getMageSpellTargets(h.i, spell.id)[0]?.enemy;
+        if (spellTarget && this.castMageSpell(h.i, spell.id, { enemy: spellTarget })) return true;
+      }
+    }
+    return false;
+  }
+
   _support(h, cfg, preferredAlly = null) {
     const barrier = /Barrier/i.test(cfg);
     let preferredIsValid = false;

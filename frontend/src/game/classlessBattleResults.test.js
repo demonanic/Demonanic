@@ -57,6 +57,22 @@ describe("classless battle result persistence foundation", () => {
     expect(state.heroes[0].progression).toEqual({ level: 1, xp: 0, ap: 0, sp: 0, ownedNodeIds: [] });
   });
 
+  test("FULL AUTO spends classless AP and SP after battle XP is merged", () => {
+    const state = makeState();
+    const hero = state.heroes[0];
+    hero.autonomy = { mode: "full", focusBranch: "Warden" };
+    hero.progression = { level: 1, xp: 0, ap: 1, sp: 2, ownedNodeIds: [] };
+
+    const result = mergeClasslessBattleResults(state, {
+      heroIds: [hero.identity.id], runtimeHeroes: [{ combat: { hp: 250 } }], xpGains: { 0: 0 },
+    });
+
+    expect(result.heroes[0].progression).toMatchObject({ ap: 0, sp: 0, ownedNodeIds: ["W1"] });
+    expect(result.heroes[0].combat.stats.defense).toBe(12);
+    expect(result.heroes[0].autonomy).toEqual({ mode: "full", focusBranch: "Warden" });
+    expect(state.heroes[0].progression).toMatchObject({ ap: 1, sp: 2, ownedNodeIds: [] });
+  });
+
   test("leaves legacy heroes and legacy awards for the existing progression path", () => {
     const state = createNewState(["knight"]);
     const before = JSON.stringify(state.heroes[0]);

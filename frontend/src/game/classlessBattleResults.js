@@ -1,6 +1,7 @@
 import { serializeGameState } from "./heroModel";
 import { awardClasslessXp } from "./classlessProgression";
 import { classlessMaxHp } from "./classlessCombatEffects";
+import { autoManageClasslessHero } from "./classlessAutoPilot";
 
 const classlessId = (hero) => !hero?.cls && hero?.combat && typeof hero.identity?.id === "string"
   ? hero.identity.id
@@ -31,6 +32,7 @@ export function mergeClasslessBattleResults(state, { heroIds, runtimeHeroes, xpG
     const awarded = awardClasslessXp(hero.progression, xp);
     if (!awarded.ok) throw new TypeError("Invalid classless progression XP state");
     hero.progression = awarded.progression;
+    if (hero.autonomy?.mode === "full") Object.assign(hero, autoManageClasslessHero(hero));
     const rosterIndex = roster.indexOf(hero);
     roster[rosterIndex] = hero;
   }

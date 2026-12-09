@@ -17,7 +17,7 @@ const heroes = [
 const spells = [{ id: "fireball", name: "Fireball", color: "#FF6600", cost: 12, cooldown: 0, available: true, mana: 40, maxMana: 50 }];
 
 function Harness({
-  onCastSpell, onManual, onAbility = () => {}, onClose = () => {},
+  onCastSpell, onManual, onFullAuto = () => {}, onAbility = () => {}, onClose = () => {},
   onToggleOpaque = () => {}, onBeginAbilityTarget = () => {}, onBeginSpellTarget = () => {},
   abilityStatus = [], targetSelection = null, initialCommandMode = "move", menuHeroes = heroes, heroStatuses = [],
 }) {
@@ -25,7 +25,7 @@ function Harness({
   const [commandMode, setCommandMode] = useState(initialCommandMode);
   const displayedHeroes = initialCommandMode === "target" ? menuHeroes.map((hero) => ({ ...hero, manual: true })) : menuHeroes;
   return <TacticalMenu open heroes={displayedHeroes} selectedHero={selectedHero} onSelectHero={setSelectedHero}
-    onClose={onClose} commandMode={commandMode} onManual={onManual} onAuto={() => {}} onCommandMode={setCommandMode}
+    onClose={onClose} commandMode={commandMode} onManual={onManual} onAuto={() => {}} onFullAuto={onFullAuto} onCommandMode={setCommandMode}
     gold={100} onRetreat={() => {}} onRally={() => {}} onRevive={() => {}} onDetails={() => {}}
     onAbility={onAbility} abilityStatus={abilityStatus} onCastSpell={onCastSpell} spellStatus={spells}
     onBeginAbilityTarget={onBeginAbilityTarget} onBeginSpellTarget={onBeginSpellTarget}
@@ -74,6 +74,14 @@ describe("TacticalMenu mobile controls", () => {
     act(() => container.querySelector('[data-testid="tactical-category-tactics"]').click());
     act(() => container.querySelector('[data-testid="tactical-manual"]').click());
     expect(onManual).toHaveBeenCalledWith(0);
+  });
+
+  test("exposes FULL AUTO as a separate combat and build mode", () => {
+    const onFullAuto = jest.fn();
+    act(() => root.render(<Harness onCastSpell={() => {}} onFullAuto={onFullAuto} />));
+    act(() => container.querySelector('[data-testid="tactical-category-tactics"]').click());
+    act(() => container.querySelector('[data-testid="tactical-full-auto"]').click());
+    expect(onFullAuto).toHaveBeenCalledWith(0);
   });
 
   test("shows why a starter ability cannot be used on mobile", () => {
