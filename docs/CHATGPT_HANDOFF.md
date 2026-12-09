@@ -66,6 +66,27 @@ This slice consumes a progression value with `level`, available `ap`, and `owned
 
 The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
+## Classless auto-approach behavior — 2026-12-09
+
+### Findings and change
+
+- Follow-up to the published target-selection responsiveness update. Classless midline auto heroes previously selected only enemies already inside weapon range. When an approaching threat was nearby but still out of range, the AI could wake but remain stationary until the enemy walked into range.
+- When an auto classless hero has no in-range target, it now approaches the nearest enemy within 300 world units and stops at its ordinary attack range. The existing target acquisition then allows it to attack on the next update. Manual movement/positioning still takes precedence; target selection, attack rate, weapon damage, and legacy class movement policies remain unchanged.
+- The prior test asserting that a classless midline hero never moved toward an enemy just outside weapon range was updated to assert the new auto behavior. In-range targeting and manual control paths remain covered by existing tests.
+
+### Files and verification
+
+- Changed `frontend/src/game/engine.js` and `frontend/src/game/engine.classless.test.js`.
+- From `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent --runTestsByPath src/game/engine.classless.test.js src/game/engine.targeting.test.js` — **PASS**, 2 suites / 53 tests. Coverage includes movement toward a nearby out-of-range threat, stopping within weapon range, attack acquisition, and legacy targeting behavior.
+- The first focused run exposed two expected fixture assumptions that encoded passive classless movement; those expectations were updated to the newly intended auto-approach behavior. The final run passed.
+- `git diff --check`, commit IDs, final status, and publication status will be recorded after final review. No full frontend suite, build, Android package, device playtest, or deployment was run.
+
+### Remaining limitation
+
+- This improves response to nearby threats but does not add automatic use of Shared Strike or other active abilities. The design bible defines their combat effects but does not prescribe an automatic ability-use policy; this change does not invent one. Manual Android battle validation is still outstanding.
+
+The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
+
 ## Classless hero auto-target responsiveness — 2026-12-09
 
 ### Findings and change
