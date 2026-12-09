@@ -68,6 +68,21 @@ describe("bounded classless combat adapter", () => {
     expect(engine._selectTarget(hero)).toBe(current);
   });
 
+  test("classless midline auto heroes close on nearby enemies and stop at weapon range", () => {
+    const { engine, hero } = makeEngine();
+    const target = enemy("approaching threat", hero.x + 280, hero.y, { hp: 1000, maxHp: 1000 });
+    engine.active = [target];
+    const startX = hero.x;
+
+    engine.update(0.5);
+
+    expect(hero.x).toBeGreaterThan(startX);
+    expect(Math.hypot(target.x - hero.x, target.y - hero.y)).toBeLessThanOrEqual(hero.d.range);
+
+    engine.update(0.01);
+    expect(engine.projectiles).toHaveLength(1);
+  });
+
   test("allocated Attack and Agility feed classless damage and evasion derivation", () => {
     const allocated = createHeroModel({ id: "allocated" });
     allocated.combat.stats.attack = 11;
@@ -266,7 +281,8 @@ describe("bounded classless combat adapter", () => {
     const start = { x: hero.x, y: hero.y };
     engine.active = [enemy("Outside", hero.x + 121, hero.y)];
     engine.update(0.5);
-    expect({ x: hero.x, y: hero.y }).toEqual(start);
+    expect(hero.x).toBeGreaterThan(start.x);
+    expect(Math.hypot(engine.active[0].x - hero.x, engine.active[0].y - hero.y)).toBeLessThan(121);
     expect(hero.currentTarget).toBeNull();
   });
 

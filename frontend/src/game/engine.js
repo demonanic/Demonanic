@@ -1470,6 +1470,22 @@ export class Engine {
         continue;
       }
 
+      // Classless midline heroes otherwise wait passively for enemies to walk
+      // into weapon range. Auto heroes close on a nearby threat, then hold at
+      // their normal range; explicit manual positioning still takes priority.
+      if (!target && h.classless && !h.manual) {
+        const approachingEnemy = this._nearestEnemy(h.x, h.y, 300);
+        if (approachingEnemy) {
+          const dist = Math.hypot(approachingEnemy.x - h.x, approachingEnemy.y - h.y) || 1;
+          if (dist > h.d.range - 6) {
+            const spd = heroMovementSpeed(h, 155, this.time, true) * dt;
+            h.x += ((approachingEnemy.x - h.x) / dist) * Math.min(spd, dist - (h.d.range - 6));
+            h.y += ((approachingEnemy.y - h.y) / dist) * Math.min(spd, dist - (h.d.range - 6));
+          }
+          continue;
+        }
+      }
+
       if (melee) {
         if (target) {
           const dist = Math.hypot(target.x - h.x, target.y - h.y) || 1;
