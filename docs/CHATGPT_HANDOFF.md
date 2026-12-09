@@ -85,7 +85,7 @@ The exact phrase `work done` means ChatGPT should retrieve the latest published 
 
 - This improves response to nearby threats but does not add automatic use of Shared Strike or other active abilities. The design bible defines their combat effects but does not prescribe an automatic ability-use policy; this change does not invent one. Manual Android battle validation is still outstanding.
 
-- Implementation/test commit `4df2a51` (`Make classless auto heroes engage nearby threats`) and handoff-only commit `8d0559e` (`Record classless auto-approach behavior`) were created separately. Both are pending publication verification; the exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
+- Implementation/test commit `4df2a51` (`Make classless auto heroes engage nearby threats`) and handoff-only commit `8d0559e` (`Record classless auto-approach behavior`) were created separately and pushed to `origin/review/mobile-working-copy`. Publication was verified at remote tip `e3a53a035fd00b498aa2276dc042739ef8319764`; a final handoff-only publication record follows. The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
 The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
