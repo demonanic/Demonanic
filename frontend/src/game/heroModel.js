@@ -17,6 +17,47 @@ export function randomNeonIdentityColor(rng = Math.random) {
   return NEON_IDENTITY_COLORS[index];
 }
 
+export const HERO_NAME_MAX_LENGTH = 24;
+const HERO_GIVEN_NAMES = Object.freeze([
+  "Aster", "Bryn", "Cael", "Dara", "Eira", "Fenn", "Iona", "Kael",
+  "Liora", "Marek", "Neris", "Orin", "Perrin", "Quill", "Rhea", "Syl",
+]);
+const HERO_EPITHETS = Object.freeze([
+  "Ashvale", "Brightmere", "Duskfall", "Emberwake", "Frostward", "Glimmerfen",
+  "Holloway", "Ironwood", "Kestrel", "Mooncrest", "Northwind", "Starling",
+  "Thornfield", "Vale", "Wildmere", "Wyrmwood",
+]);
+
+function randomIndex(rng, length) {
+  const value = typeof rng === "function" ? Number(rng()) : 0;
+  const normalized = Number.isFinite(value) ? Math.max(0, Math.min(0.999999999, value)) : 0;
+  return Math.floor(normalized * length);
+}
+
+export function normalizeHeroName(value) {
+  if (typeof value !== "string") return "";
+  return value.trim().replace(/\s+/g, " ").slice(0, HERO_NAME_MAX_LENGTH);
+}
+
+export function generateHeroName(existingNames = [], rng = Math.random) {
+  if (typeof existingNames === "function") {
+    rng = existingNames;
+    existingNames = [];
+  }
+  const used = new Set((Array.isArray(existingNames) ? existingNames : [])
+    .map(normalizeHeroName).filter(Boolean).map((name) => name.toLocaleLowerCase()));
+  const givenStart = randomIndex(rng, HERO_GIVEN_NAMES.length);
+  const epithetStart = randomIndex(rng, HERO_EPITHETS.length);
+  for (let offset = 0; offset < HERO_GIVEN_NAMES.length * HERO_EPITHETS.length; offset++) {
+    const given = HERO_GIVEN_NAMES[(givenStart + Math.floor(offset / HERO_EPITHETS.length)) % HERO_GIVEN_NAMES.length];
+    const epithet = HERO_EPITHETS[(epithetStart + offset) % HERO_EPITHETS.length];
+    const name = `${given} ${epithet}`;
+    if (!used.has(name.toLocaleLowerCase())) return name;
+  }
+  return `${HERO_GIVEN_NAMES[givenStart]} ${HERO_EPITHETS[epithetStart]} ${used.size + 1}`
+    .slice(0, HERO_NAME_MAX_LENGTH);
+}
+
 function migratedIdentityColor(hero) {
   const source = hero.identity?.id || hero.id || [hero.cls || hero.key || "hero", hero.name || ""].join(":");
   let hash = 2166136261;
@@ -42,7 +83,7 @@ export function ensureHeroIdentityColor(hero) {
 // Appearance and progression are deliberately separate from combat identity.
 export const HERO_BASELINE = Object.freeze({
   hp: 300,
-  stats: Object.freeze({ attack: 10, defense: 10, agility: 10, intelligence: 10 }),
+  stats: Object.freeze({ attack: 10, defense: 10, agility: 10, intelligence: 10, endurance: 0 }),
   basicAttack: Object.freeze({
     damage: 16,
     intervalSeconds: 1.05,
@@ -83,7 +124,7 @@ function newHeroId() {
 export function createHeroModel(options = {}) {
   options = options && typeof options === "object" ? options : {};
   const id = typeof options.id === "string" && options.id.trim() ? options.id.trim() : newHeroId();
-  const name = typeof options.name === "string" && options.name.trim() ? options.name.trim() : "Hero";
+  const name = normalizeHeroName(options.name) || generateHeroName(options.existingNames || [], options.rng);
   const appearanceId = typeof options.appearanceId === "string" && options.appearanceId.trim()
     ? options.appearanceId.trim()
     : null;
@@ -147,7 +188,7 @@ export function normalizeClasslessHero(input) {
   hero.identity = {
     ...identity,
     id: typeof identity.id === "string" && identity.id.trim() ? identity.id.trim() : newHeroId(),
-    name: typeof identity.name === "string" && identity.name.trim() ? identity.name.trim() : "Hero",
+    name: normalizeHeroName(identity.name) || "Hero",
   };
   hero.appearance = {
     ...appearance,
@@ -157,7 +198,7 @@ export function normalizeClasslessHero(input) {
   };
   hero.combat = {
     ...combat,
-    hp: Math.min(numeric(combat.hp, HERO_BASELINE.hp), classlessMaxHp({ combat: { maxHp: baseMaxHp }, progression })),
+    hp: Math.min(numeric(combat.hp, HERO_BASELINE.hp), classlessMaxHp({ ...hero, combat: { ...combat, maxHp: baseMaxHp }, progression })),
     maxHp: baseMaxHp,
     stats: { ...stats, ...Object.fromEntries(Object.entries(HERO_BASELINE.stats).map(([key, base]) => [key, numeric(stats[key], base)])) },
     basicAttack: {

@@ -10,7 +10,8 @@ const CATEGORY_STYLE = {
 };
 
 export default function PerkTree({ hero, editable = false, onPerk, removablePerks = [], onUndoPerk, onClose }) {
-  const cls = C.HERO_CLASSES[hero.cls];
+  const cls = C.HERO_CLASSES[hero.cls] || { name: "Universal", color: hero.appearance?.identityColor || "#A855F7" };
+  const points = Number(hero.progression?.ap ?? hero.ap) || 0;
   const tree = getPerkTree(hero.cls);
   const owned = useMemo(() => normalizePerks(hero.cls, hero.perks), [hero.cls, hero.perks]);
   const abilities = unlockedAbilities(hero);
@@ -23,7 +24,7 @@ export default function PerkTree({ hero, editable = false, onPerk, removablePerk
     const selected = owned.includes(p.id);
     const available = editable && canUnlockPerk(hero, hero.cls, p.id);
     const lockedByParent = !!p.parent && !owned.includes(p.parent);
-    const lockedByAp = Number(hero.ap || 0) < p.cost;
+    const lockedByAp = points < p.cost;
     const hasPendingChild = tree.children.some((child) => child.parent === p.id && owned.includes(child.id));
     const removable = removablePerks.includes(p.id) && !hasPendingChild;
     return (
@@ -65,7 +66,7 @@ export default function PerkTree({ hero, editable = false, onPerk, removablePerk
             <div className="font-display font-black text-lg" style={{ color: cls.color }}>{cls.name.toUpperCase()} · PRK TREE</div>
             <div className="font-mono-g text-[8px] text-slate-500">Choose a path. Parent PRKs unlock child branches. Intersections unlock battlefield abilities.</div>
           </div>
-          <div className="font-mono-g text-[9px] text-fuchsia-300 whitespace-nowrap">AP {hero.ap || 0}</div>
+          <div className="font-mono-g text-[9px] text-fuchsia-300 whitespace-nowrap">AP {points}</div>
           <button onClick={onClose} className="p-1 text-slate-500 hover:text-white" data-testid="perk-tree-close"><X size={17} /></button>
         </header>
 
@@ -81,7 +82,9 @@ export default function PerkTree({ hero, editable = false, onPerk, removablePerk
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
               {tree.roots.map((root) => (
                 <div key={root.id} className="space-y-2">
-                  <div className="font-mono-g text-[8px] uppercase tracking-[.2em] text-slate-500 text-center">{root.name.toUpperCase()} · FOUNDATION</div>
+                  <div className="font-mono-g text-[8px] uppercase tracking-[.2em] text-slate-500 text-center" data-testid={"perk-branch-" + root.id}>
+                    {root.branch} · {root.name} FOUNDATION
+                  </div>
                   {node(root)}
                   <div className="pl-3 border-l border-white/10 space-y-2">
                     {tree.children.filter((p) => p.parent === root.id).map(node)}

@@ -39,8 +39,7 @@ describe("supplied combat VFX through the live Engine canvas renderer", () => {
       get src() { return this.url; }
     }
     global.Image = LoadedImage;
-    const random = jest.spyOn(Math, "random")
-      .mockReturnValueOnce(0.5).mockReturnValueOnce(0.5).mockReturnValueOnce(0);
+    const random = jest.spyOn(Math, "random").mockReturnValue(0);
 
     const classless = createHeroModel({ id: "vfx-classless" });
     classless.equipment = { PrimaryWeapon: { name: "Test Bow", weaponType: "bow" } };

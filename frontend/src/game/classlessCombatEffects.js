@@ -1,5 +1,8 @@
 import { aggregateEquipmentStats } from "./equipment";
 
+import { perkEffects } from "./perks";
+
+
 // Runtime support for the currently implemented Phase 1 classless passives.
 // Keep this list explicit: catalog ownership alone never implies an effect.
 const IMPLEMENTED_PASSIVES = Object.freeze({
@@ -63,10 +66,37 @@ export function classlessCombatEffects(ownedNodeIds = []) {
   totals.openingDamage = Math.min(0.5, totals.openingDamage);
   return totals;
 }
-
 export function classlessMaxHp(hero) {
   const maxHp = Number(hero?.combat?.maxHp);
   if (!Number.isFinite(maxHp) || maxHp <= 0) return 300;
-  const equipment = aggregateEquipmentStats(hero.equipment);
-  return Math.round((maxHp + equipment.maxHP) * (1 + classlessCombatEffects(hero.progression?.ownedNodeIds).maxHp));
+
+  const gear = aggregateEquipmentStats(hero.equipment);
+  return Math.round((maxHp + gear.maxHP) * (1 + classlessCombatEffects(hero.progression?.ownedNodeIds).maxHp) * (1 + perkEffects(hero).maxHpPct));
+}
+
+// Equipment bonuses are derived from equipped item definitions at read time;
+// they never mutate stored base attributes and therefore cannot compound.
+export function classlessEquipmentDerived(hero) {
+  const combat = hero?.combat || {};
+  const attack = combat.basicAttack || {};
+  const stats = combat.stats || {};
+  const gear = aggregateEquipmentStats(hero?.equipment);
+  const effects = classlessCombatEffects(hero?.progression?.ownedNodeIds);
+  const perks = perkEffects(hero);
+  const attackStat = Number.isFinite(Number(stats.attack)) ? Number(stats.attack) : 10;
+  const attackDamage = (Number(attack.damage) || 16) + (attackStat - 10) + gear.attack;
+  return {
+    attack: attackDamage,
+    damage: attackDamage,
+    maxHp: classlessMaxHp(hero),
+    defense: (Number(stats.defense) || 0) + gear.defense + perks.defense,
+    agility: (Number(stats.agility) || 0) + gear.agility,
+    intelligence: (Number(stats.intelligence) || 0) + gear.intelligence,
+    endurance: Number.isFinite(Number(stats.endurance)) ? Number(stats.endurance) : 0,
+    critChance: Math.min(0.5, (Number(attack.criticalChance) || 0) + effects.critChance + perks.critChancePct + gear.critChance / 100),
+    critMult: Math.min(2.5, (Number(attack.criticalDamageMultiplier) || 1.5) + effects.critDamage + gear.critDamage / 100),
+    perks,
+    gear,
+  };
+
 }

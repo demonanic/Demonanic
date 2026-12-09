@@ -106,6 +106,13 @@ Committed on `review/mobile-working-copy` as `5788bc5db545d23fcd6448d34e27d4989e
 - Each foundation column is labeled with its root perk name so branches are easier to distinguish.
 - This is a source change only. Component tests, the frontend suite, production build, and Android touch/scroll behavior have not yet been verified. Confirm that nested perk descriptions remain readable and that selecting/undoing nodes still works on-device before calling the UI pass complete.
 
+### Three-branch labels — first presentation pass
+
+- Added themed names to the existing three root branches for Knight (Warden, Vanguard, Champion), Rouge (Saboteur, Assassin, Shadow), Mage (Elementalist, Occultist, Arcanist), and Archer (Marksman, Ranger, Artillerist).
+- The perk tree now displays each specialization beside its existing root perk. This is presentation metadata only: it does not alter perk IDs, unlock rules, saved hero data, or runtime effects.
+- Added component coverage for all four class trees. Focused perk tests passed (2 suites/36 tests); the full frontend suite passed (24 suites/208 tests).
+- Remaining: review the labels and responsive layout on-device. Cross-Training and safe persistent respecialization remain unimplemented and require the system design described below.
+
 ### Branch layout proposal
 
 The first release should expand the four existing class trees without replacing their roots or changing legacy IDs. These are themed branches within each permanent class, not class-change systems:
@@ -126,6 +133,8 @@ Each branch should have a small, readable sequence of foundation → specializat
 5. Class identity is retained through exclusive capstones and native-class bonuses. Hybrid builds trade some specialization depth for flexibility.
 6. Existing researched Mage spells remain a separate Library system; respec must not delete or unlearn researched spells.
 
+**Dependency before implementation:** settle the curated cross-discipline ability list, per-hero equipped-slot limit, and AP/resource opportunity cost, then design how that separate unlock/equip state is normalized and saved for legacy profiles. The current tree unlocks abilities solely from class perk IDs, and the battle UI/runtime has no cross-discipline slot model; treating foreign-class perks as purchasable would bypass class identity and saved-profile constraints.
+
 ### Respecialization contract
 
 - Available only in Preparation/home screens, never during an active battle or active combat transition.
@@ -134,6 +143,8 @@ Each branch should have a small, readable sequence of foundation → specializat
 - First pass resets AP perk choices only. SP stat allocations, hero level/XP, equipment, inventory, spells, HP, identity, and unrelated progression remain unchanged.
 - Persist the resulting state using the existing save path. Because the current provider save is asynchronous and may fail, do not present a respec as durably successful until save acknowledgement is received. On failure, restore the pre-respec state and resources; avoid an optimistic partial reset.
 - Store a versioned respec timestamp/cooldown marker with the profile. Legacy profiles without the marker should normalize to “never respecialized” without losing existing data.
+
+**Dependency before implementation:** identify a suitable respec resource and tune its cost/cooldown against the economy simulation. Then add a save-acknowledged transaction through the existing provider path, including rollback on failure. The current progression commit mutates the hero synchronously and is not an asynchronous persistence transaction, so a local-only reset or charge would not meet the safety contract.
 
 ### Acceptance checklist before release
 

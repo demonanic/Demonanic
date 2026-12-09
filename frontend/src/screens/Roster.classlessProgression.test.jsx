@@ -197,4 +197,18 @@ describe("classless perk purchase through roster and profile persistence", () =>
     expect(JSON.parse(container.querySelector('[data-testid="hero-state"]').textContent).progression)
       .toMatchObject({ ap: 6, ownedNodeIds: ["T1", "T2", "C1", "C2"] });
   });
+
+  test("allows a classless hero to edit and save their canonical identity name", async () => {
+    await mount();
+    await click("roster-rename-squad-0");
+    const input = container.querySelector('[data-testid="roster-name-input-squad-0"]');
+    expect(input).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Aster Brightmere");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("roster-name-save-squad-0");
+    expect(JSON.parse(container.querySelector('[data-testid="hero-state"]').textContent).identity.name).toBe("Aster Brightmere");
+    expect(container.querySelector('[data-testid="roster-name-input-squad-0"]')).toBeNull();
+  });
 });

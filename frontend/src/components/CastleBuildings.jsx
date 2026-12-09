@@ -2,7 +2,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Coins, Mountain, Users, Hammer, ShieldCheck, Wrench, ChevronDown, ChevronUp, Brain } from "lucide-react";
 import { NeonButton, SectionTitle, StatBar } from "@/components/ui-kit";
-import { productionRates, hostTavernFeast, recruitHero, ownedHeroCount, enrollAcademyHero, recallAcademyHero, academyTrainingHours, academySeats, guildRepairDefenses, guildManufactureAmmo, towerDerived, guildStorageCapacity, guildAmmoCapacity, startGuildManufacturing, guildManufacturingRate, goldAllocation, setGoldAllocation, buyBarricade, repairBarricade, replaceBarricade, upgradeGuildBlockade } from "@/game/logic";
+import { productionRates, hostTavernFeast, recruitHero, ownedHeroCount, enrollAcademyHero, recallAcademyHero, academyTrainingHours, academySeats, guildRepairDefenses, guildManufactureAmmo, towerDerived, guildStorageCapacity, guildAmmoCapacity, startGuildManufacturing, guildManufacturingRate, goldAllocation, setGoldAllocation, buyBarricade, repairBarricade, replaceBarricade, upgradeGuildBlockade, upgradeBuilding, repairBuilding } from "@/game/logic";
+import { heroIsBusy, spellHeroId } from "../game/libraryResearch";
 import * as C from "@/game/config";
 import { TAVERN_FEAST, workerCost } from "@/game/config";
 import KingdomMap from "@/components/KingdomMap";
@@ -85,38 +86,11 @@ export default function CastleBuildings({ state, mutate }) {
 
   const repair = () => {
     if (!missingHp || state.gold < repairGold || state.stone < repairStone) return;
-    updateBuilding((s, b) => {
-      if (s.gold < repairGold || s.stone < repairStone) return;
-      s.gold -= repairGold;
-      s.stone -= repairStone;
-      b.hp = b.maxHp;
-      b.activity = "Repaired";
-    });
+    updateBuilding((s) => { repairBuilding(s, building.id); });
   };
 
   const upgrade = () => {
-    const costGold = Math.ceil(100 * Math.pow(1.5, current.level - 1));
-    const costStone = Math.ceil(40 * Math.pow(1.5, current.level - 1));
-    updateBuilding((s, b) => {
-      if (s.gold < costGold || s.stone < costStone) return;
-      s.gold -= costGold;
-      s.stone -= costStone;
-      const oldLevel = Math.max(1, Number(b.level) || 1);
-      const oldTurretMaxAmmo = 18 + (oldLevel - 1) * 4;
-      const nextLevel = oldLevel + 1;
-      const nextTurretMaxAmmo = 18 + (nextLevel - 1) * 4;
-      b.level = nextLevel;
-      b.turretMaxAmmo = nextTurretMaxAmmo;
-      if (Number.isFinite(Number(b.turretAmmo))) {
-        const currentTurretAmmo = Math.max(0, Math.min(oldTurretMaxAmmo, Number(b.turretAmmo)));
-        b.turretAmmo = Math.min(nextTurretMaxAmmo, currentTurretAmmo + (nextTurretMaxAmmo - oldTurretMaxAmmo));
-      } else {
-        b.turretAmmo = nextTurretMaxAmmo;
-      }
-      b.maxHp = Math.round((b.maxHp || 1000) * 1.15);
-      b.hp = Math.min(b.maxHp, b.hp + Math.round(b.maxHp * 0.15));
-      b.activity = "Upgraded";
-    });
+    updateBuilding((s) => { upgradeBuilding(s, building.id); });
   };
 
   const upgradeCostGold = Math.ceil(100 * Math.pow(1.5, current.level - 1));
@@ -168,10 +142,8 @@ export default function CastleBuildings({ state, mutate }) {
             <div className="mt-3 pt-3 border-t border-pink-400/20" data-testid="tavern-hero-recruitment">
               <div className="font-display font-bold text-lg text-pink-200">RECRUIT HERO</div>
               {(() => {
-                const roster = [...(state.heroes || []), ...(state.bench || []), ...(state.academyHeroes || [])];
                 const owned = ownedHeroCount(state);
-                const classless = roster.some((hero) => !hero.cls && hero.combat);
-                const cost = classless ? C.classlessRecruitCost(owned) : C.recruitCost(owned);
+                const cost = C.classlessRecruitCost(owned);
                 const canRecruit = current.hp > 0 && current.unlocked !== false &&
                   owned < C.HERO_ROSTER.maximumOwned && state.gold >= cost;
                 const recruit = (classKey) => mutate((s) => {
@@ -186,34 +158,14 @@ export default function CastleBuildings({ state, mutate }) {
                 });
                 return <>
                   <p className="font-mono-g text-[10px] text-slate-400 mt-1 mb-2">
-                    Roster {owned}/{C.HERO_ROSTER.maximumOwned} · {owned >= C.HERO_ROSTER.maximumOwned ? "Roster full" : `Cost ${cost}g`} · doubled recruitment cost.
+                    Roster {owned}/{C.HERO_ROSTER.maximumOwned} · {owned >= C.HERO_ROSTER.maximumOwned ? "Roster full" : `Cost ${cost}g`} · recruitment cost scales {C.HERO_ROSTER.recruitmentCostMultiplier}×.
                   </p>
-                  {classless ? (
-                    <button type="button" data-testid="tavern-recruit-classless" disabled={!canRecruit}
-                      onClick={() => recruit(undefined)}
-                      className="neon-btn flex min-h-11 w-full items-center gap-2 rounded-lg border border-cyan-400/40 bg-black/40 p-2 disabled:opacity-40">
-                      <div className="h-7 w-6 rounded border border-cyan-300/70 bg-[#07111A] shadow-[0_0_8px_#22D3EE]" />
-                      <span className="font-mono-g text-xs font-bold text-cyan-200">Recruit Classless Hero · {cost}g</span>
-                    </button>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      {C.HERO_ORDER.map((cls) => {
-                        const heroClass = C.HERO_CLASSES[cls];
-                        return (
-                          <button key={cls} type="button" data-testid={`tavern-recruit-${cls}`}
-                            disabled={!canRecruit} onClick={() => recruit(cls)}
-                            className="neon-btn flex items-center gap-2 p-2 rounded-lg border bg-black/40 disabled:opacity-40"
-                            style={{ borderColor: heroClass.color + "55" }}>
-                            <div className="w-6 h-7 rounded" style={{ background: heroClass.color, boxShadow: `0 0 8px ${heroClass.color}` }} />
-                            <div className="text-left">
-                              <div className="font-mono-g text-xs font-bold" style={{ color: heroClass.color }}>{heroClass.name}</div>
-                              <div className="font-mono-g text-[9px] text-slate-400">{cost}g</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <button type="button" data-testid="tavern-recruit-classless" disabled={!canRecruit}
+                    onClick={() => recruit(undefined)}
+                    className="neon-btn flex min-h-11 w-full items-center gap-2 rounded-lg border border-cyan-400/40 bg-black/40 p-2 disabled:opacity-40">
+                    <div className="h-7 w-6 rounded border border-cyan-300/70 bg-[#07111A] shadow-[0_0_8px_#22D3EE]" />
+                    <span className="font-mono-g text-xs font-bold text-cyan-200">Recruit Hero · {cost}g</span>
+                  </button>
                 </>;
               })()}
             </div>
@@ -225,31 +177,37 @@ export default function CastleBuildings({ state, mutate }) {
               <p className="font-mono-g text-[10px] text-slate-400 mt-1">Only benched heroes can enroll. They move into the Academy while training and return to the bench when their course is complete. Intelligence alone improves learning speed.</p>
               <div className="font-mono-g text-[10px] text-green-200 mt-2">SEATS {(state.academyTraining || []).filter((t) => !t.paused).length} / {academySeats(state)}</div>
               {(state.academyHeroes || []).map((h) => {
-                const id = storedHeroId(h), name = displayHeroName(h), stats = displayHeroStats(h);
-                const training = (state.academyTraining || []).find((t) => t.heroId === id);
-                return <div key={id} className="rounded-lg bg-black/35 p-2 mt-2" data-testid={`academy-training-${id}`}>
-                  <div className="font-mono-g text-xs text-green-200">{name} · INT {stats.intelligence || 0}</div>
+
+                const heroId = spellHeroId(h);
+                const heroName = h.identity?.name || h.name || "Hero";
+                const training = (state.academyTraining || []).find((t) => t.heroId === heroId);
+                return <div key={heroId} className="rounded-lg bg-black/35 p-2 mt-2" data-testid={`academy-training-${heroId}`}>
+                  <div className="font-mono-g text-xs text-green-200">{heroName} · INT {h.stats?.intelligence ?? h.combat?.stats?.intelligence ?? 10}</div>
                   <p className="font-mono-g text-[10px] text-cyan-200 mt-1">{training?.paused ? "PAUSED" : "Training"} {training?.stat || "—"} · {training ? Math.max(0, Math.ceil(((training.durationMs || 0) - (training.elapsedMs || 0)) / 60000)) : 0} min remaining</p>
                   <div className="flex gap-2 mt-2">
-                    <button type="button" disabled={!training?.paused || (state.academyTraining || []).filter((t) => !t.paused).length >= academySeats(state)} onClick={() => mutate((s) => { if (!enrollAcademyHero(s, id, training?.stat)) toast.error("No Academy seat available"); else toast.success("Training resumed"); })} className="flex-1 rounded border border-cyan-400/30 px-2 py-1 font-mono-g text-[10px] disabled:opacity-30">RESUME</button>
-                    <button type="button" onClick={() => mutate((s) => { if (!recallAcademyHero(s, id)) toast.error("Unable to recall hero"); else toast.success(`${name} returned to the bench`); })} className="flex-1 rounded border border-pink-400/30 px-2 py-1 font-mono-g text-[10px]">RECALL TO BENCH</button>
+                    <button type="button" disabled={!training?.paused || (state.academyTraining || []).filter((t) => !t.paused).length >= academySeats(state)} onClick={() => mutate((s) => { if (!enrollAcademyHero(s, heroId, training?.stat)) toast.error("No Academy seat available"); else toast.success("Training resumed"); })} className="flex-1 rounded border border-cyan-400/30 px-2 py-1 font-mono-g text-[10px] disabled:opacity-30">RESUME</button>
+                    <button type="button" onClick={() => mutate((s) => { if (!recallAcademyHero(s, heroId)) toast.error("Unable to recall hero"); else toast.success(`${heroName} returned to the bench`); })} className="flex-1 rounded border border-pink-400/30 px-2 py-1 font-mono-g text-[10px]">RECALL TO BENCH</button>
+
                   </div>
                 </div>;
               })}
               {(state.bench || []).length === 0 ? <p className="font-mono-g text-[10px] text-slate-500 mt-3">No reserve heroes available. Recruit a hero at the Tavern or move a hero to the bench first.</p> : <div className="space-y-2 mt-2">
                 {(state.bench || []).map((h) => {
-                  const id = storedHeroId(h), name = displayHeroName(h), stats = displayHeroStats(h), hp = displayHeroHp(h);
-                  const pausedCourse = (state.academyTraining || []).find((t) => t.heroId === id && t.paused);
-                  return <div key={id} className="rounded-lg bg-black/35 p-2" data-testid={`academy-eligible-${id}`}>
-                    <div className="font-mono-g text-xs text-green-200">{name} · L{displayHeroLevel(h)} · INT {stats.intelligence || 0}</div>
-                    {!h.cls && h.combat && <div className="font-mono-g text-[9px] text-cyan-300">CLASSLESS · training improves the selected combat stat</div>}
+
+                  const heroId = spellHeroId(h);
+                  const heroName = h.identity?.name || h.name || "Hero";
+                  const pausedCourse = (state.academyTraining || []).find((t) => t.heroId === heroId && t.paused);
+                  const busy = heroIsBusy(state, heroId);
+                  return <div key={heroId} className="rounded-lg bg-black/35 p-2" data-testid={`academy-eligible-${heroId}`}>
+                    <div className="font-mono-g text-xs text-green-200">{heroName} · L{h.progression?.level || h.level || 1} · INT {h.stats?.intelligence ?? h.combat?.stats?.intelligence ?? 10}</div>
                     {pausedCourse ? <div className="mt-2">
                       <p className="font-mono-g text-[10px] text-amber-200">Paused {pausedCourse.stat} · {Math.max(0, Math.ceil(((pausedCourse.durationMs || 0) - (pausedCourse.elapsedMs || 0)) / 60000))} min remaining</p>
-                      <button type="button" disabled={hp <= 0 || current.hp <= 0 || current.unlocked === false || (state.academyTraining || []).filter((t) => !t.paused).length >= academySeats(state)} onClick={() => mutate((s) => { if (!enrollAcademyHero(s, id, pausedCourse.stat)) toast.error("Unable to resume training"); else toast.success("Training resumed"); })} className="mt-2 w-full rounded border border-cyan-400/30 px-2 py-1 font-mono-g text-[10px] disabled:opacity-40">RESUME {pausedCourse.stat.toUpperCase()}</button>
+                      <button type="button" disabled={busy || current.hp <= 0 || current.unlocked === false || (state.academyTraining || []).filter((t) => !t.paused).length >= academySeats(state)} onClick={() => mutate((s) => { if (!enrollAcademyHero(s, heroId, pausedCourse.stat)) toast.error("Unable to resume training"); else toast.success("Training resumed"); })} className="mt-2 w-full rounded border border-cyan-400/30 px-2 py-1 font-mono-g text-[10px] disabled:opacity-40">RESUME {pausedCourse.stat.toUpperCase()}</button>
                     </div> : <div className="grid grid-cols-2 gap-1 mt-2">
-                      {["attack", "defense", "agility", "intelligence"].map((stat) => <button key={stat} type="button" disabled={hp <= 0 || current.hp <= 0 || current.unlocked === false || (state.academyTraining || []).filter((t) => !t.paused).length >= academySeats(state)} onClick={() => mutate((s) => {
-                        if (!enrollAcademyHero(s, id, stat)) toast.error("Unable to enroll this reserve hero");
-                        else toast.success(`${name} enrolled for ${stat}`);
+                      {["attack", "defense", "agility", "intelligence", "endurance"].map((stat) => <button key={stat} type="button" disabled={busy || current.hp <= 0 || current.unlocked === false || (state.academyTraining || []).filter((t) => !t.paused).length >= academySeats(state)} onClick={() => mutate((s) => {
+                        if (!enrollAcademyHero(s, heroId, stat)) toast.error("Unable to enroll this reserve hero");
+                        else toast.success(`${heroName} enrolled for ${stat}`);
+
                       })} className="neon-btn rounded border border-green-400/30 px-2 py-1 font-mono-g text-[10px] disabled:opacity-40"><Brain size={11} className="inline mr-1" />{stat} · {academyTrainingHours(state, h, stat).toFixed(1)}h</button>)}
                     </div>}
                   </div>;

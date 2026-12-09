@@ -34,9 +34,11 @@ describe("counter-aware wave composition", () => {
     }
   });
 
-  test("weights Warlocks more often when the squad includes a Mage", () => {
+  test("weights Warlocks more often when the squad includes a spell user", () => {
     const withoutMage = createNewState(["knight", "rouge", "archer", "archer"]);
     const withMage = createNewState(["knight", "rouge", "mage", "archer"]);
+    withMage.heroes[2].spellbook = [{ id: "known-spell", element: "fire" }];
+    withMage.heroes[2].equippedSpells = ["known-spell"];
     withoutMage.wave = withMage.wave = 20;
 
     const baseline = aggregateWaves(withoutMage);

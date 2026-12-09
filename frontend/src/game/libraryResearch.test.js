@@ -1,8 +1,10 @@
-import { createNewState } from "./logic";
+import { createNewState, enrollAcademyHero, advanceAcademyTraining, swapHero, retireHero } from "./logic";
+import { createHeroModel } from "./heroModel";
+import { normalizeState } from "../context/GameProvider";
 import {
   SPELL_DATABASE, createSpellBlueprint, startSpellResearch, advanceLibraryResearch,
   librarySuccessChance, ensureMageSpellData, mageCanUseSpell, unlockMageSecondaryAffinity,
-  resolveLibraryCompletion, ensureResearchMageBenched, randomDiscoveryPool, randomDiscoveryAlternatives,
+  resolveLibraryCompletion, ensureResearchMageBenched, randomDiscoveryPool, randomDiscoveryAlternatives, heroIsBusy, spellHeroId,
 } from "./libraryResearch";
 
 function libraryState() {
@@ -226,4 +228,93 @@ test("invalid mage or options are rejected without charging resources", () => {
   expect(createSpellBlueprint(state, { mageId: "missing", mode: "random" }).ok).toBe(false);
   expect(createSpellBlueprint(state, { mageId: state.heroes[0].id, mode: "random", element: "plasma" }).ok).toBe(false);
   expect([state.gold, state.stone]).toEqual(before);
+});
+
+test("a classless hero can discover and research a spell and stays out of battle while in the Library", () => {
+  const state = createNewState();
+  const hero = createHeroModel({ id: "classless-spell-creator", name: "Aster Vale" });
+  hero.primaryAffinity = "fire";
+  state.heroes = [hero, createHeroModel({ id: "backup", name: "Fenn Thornfield" })];
+  state.buildings = { library: { level: 1, hp: 1000, maxHp: 1000, unlocked: true } };
+  state.gold = 1000;
+  state.stone = 500;
+  ensureMageSpellData(hero);
+
+  const found = createSpellBlueprint(state, { mageId: spellHeroId(hero), mode: "custom", element: "fire", effect: "intensity", roll: () => 0 });
+  expect(found.ok).toBe(true);
+  expect(found.blueprint.heroName).toBe("Aster Vale");
+  expect(startSpellResearch(state, found.blueprint.id, 1).ok).toBe(true);
+  expect(state.heroes).toHaveLength(1);
+  expect(state.heroes).not.toContain(hero);
+  expect(state.bench).toContain(hero);
+  expect(heroIsBusy(state, spellHeroId(hero))).toBe(true);
+  expect(swapHero(state, 0, 0)).toBe(false);
+  expect(retireHero(state, 0)).toBe(false);
+  const resourcesWhileBusy = [state.gold, state.stone];
+  expect(createSpellBlueprint(state, { mageId: spellHeroId(hero), mode: "custom", element: "fire", effect: "area", roll: () => 0 }))
+    .toEqual({ ok: false, reason: "hero" });
+  expect([state.gold, state.stone]).toEqual(resourcesWhileBusy);
+
+  advanceLibraryResearch(state, 3600);
+  expect(hero.spellbook).toHaveLength(1);
+  expect(heroIsBusy(state, spellHeroId(hero))).toBe(false);
+});
+
+test("a hero occupying the Academy is unavailable for spell creation and battle", () => {
+  const state = libraryState();
+  const hero = createHeroModel({ id: "academy-spell-creator", name: "Bryn Holloway" });
+  hero.primaryAffinity = "fire";
+  ensureMageSpellData(hero);
+  state.academyHeroes = [hero];
+  expect(heroIsBusy(state, spellHeroId(hero))).toBe(true);
+  expect(createSpellBlueprint(state, { mageId: spellHeroId(hero), mode: "custom", element: "fire", effect: "area", roll: () => 0 }))
+    .toEqual({ ok: false, reason: "hero" });
+});
+
+test("a Library researcher cannot be enrolled in the Academy at the same time", () => {
+  const state = libraryState();
+  const hero = state.heroes.shift();
+  state.bench.push(hero);
+  state.libraryResearch = { mageId: hero.id, remainingSeconds: 1800 };
+  state.buildings.academy = { level: 1, hp: 1000, unlocked: true };
+  expect(enrollAcademyHero(state, hero.id, "attack")).toBe(false);
+  expect(state.bench).toContain(hero);
+  expect(state.academyHeroes || []).not.toContain(hero);
+});
+
+test("a classless Academy student is out of the battle roster until recalled or training completes", () => {
+  const state = createNewState();
+  const hero = createHeroModel({ id: "academy-student", name: "Rhea Starling" });
+  state.bench = [hero];
+  state.buildings = { academy: { level: 1, hp: 1000, unlocked: true, activity: "Idle" } };
+  const beforeAttack = hero.combat.stats.attack;
+
+  expect(enrollAcademyHero(state, spellHeroId(hero), "attack")).toBe(true);
+  expect(state.bench).toHaveLength(0);
+  expect(heroIsBusy(state, spellHeroId(hero))).toBe(true);
+  const training = state.academyTraining[0];
+  training.durationMs = 1;
+  training.startedAt = Date.now() - 5;
+  advanceAcademyTraining(state, 0.1);
+  expect(hero.combat.stats.attack).toBe(beforeAttack + 1);
+  expect(heroIsBusy(state, spellHeroId(hero))).toBe(false);
+  expect(state.bench).toContain(hero);
+});
+
+test("classless spellbooks and Library busy status survive profile normalization", () => {
+  const state = createNewState();
+  const hero = createHeroModel({ id: "saved-spell-creator", name: "Dara Mooncrest" });
+  hero.spellbook = [{ id: "ember_bolt", element: "fire", requiredIntelligence: 10 }];
+  hero.equippedSpells = ["ember_bolt"];
+  state.heroes = [hero];
+  state.libraryBlueprints = [{ id: "pending", mageId: spellHeroId(hero), name: "Pending Spell" }];
+  state.libraryResearch = { mageId: spellHeroId(hero), blueprintId: "pending", remainingSeconds: 900 };
+
+  const loaded = normalizeState(JSON.parse(JSON.stringify(state)));
+  const loadedHero = loaded.bench.find((item) => spellHeroId(item) === spellHeroId(hero));
+  expect(loaded.heroes.some((item) => spellHeroId(item) === spellHeroId(hero))).toBe(false);
+  expect(loadedHero.spellbook).toEqual(hero.spellbook);
+  expect(loadedHero.equippedSpells).toEqual(hero.equippedSpells);
+  expect(loadedHero.primaryAffinity).toBeTruthy();
+  expect(heroIsBusy(loaded, spellHeroId(loadedHero))).toBe(true);
 });

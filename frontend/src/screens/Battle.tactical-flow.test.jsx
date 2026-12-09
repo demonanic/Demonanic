@@ -13,6 +13,10 @@ jest.mock("../game/engine", () => {
     constructor(_canvas, sim, _wave, callbacks) {
       this.callbacks = callbacks;
       this.sim = sim;
+      this.spawnQueue = [
+        { _scoutLane: 1, floats: false },
+        { _scoutLane: 1, floats: true },
+      ];
       this.heroes = sim.heroes.map((hero, i) => ({ i, alive: hero.hp > 0 }));
       this.ended = false;
       mockEngineInstance = this;
@@ -107,6 +111,14 @@ describe("Battle tactical menu lifecycle", () => {
     }));
     return mockEngineInstance;
   };
+
+  test("shows predicted ground and flying lane counts during scout countdown", () => {
+    startBattle("archer", false);
+    const preview = container.querySelector('[data-testid="scout-lane-preview"]');
+    expect(preview).not.toBeNull();
+    expect(preview.textContent).toContain("L2");
+    expect(preview.textContent).toContain("1G · 1F");
+  });
 
   const openCategory = (category) => {
     act(() => container.querySelector(`[data-testid="tactical-category-${category}"]`).click());
@@ -288,7 +300,7 @@ describe("Battle tactical menu lifecycle", () => {
     expect(container.querySelector('[data-testid="combat-action-notice"]').textContent).toContain("TARGETING CANCELED");
     expect(container.querySelector('[data-testid="tactical-menu"]')).toBeNull();
     openCategory("spells");
-    expect(container.querySelector('[data-testid="tactical-menu"]').textContent).toContain("MAGE SPELLS");
+    expect(container.querySelector('[data-testid="tactical-menu"]').textContent).toContain("HERO SPELLS");
     expect(container.querySelector('[data-testid="tactical-menu"]').textContent).toContain("35/50 MP");
     expect(engine.castMageSpell).not.toHaveBeenCalled();
   });

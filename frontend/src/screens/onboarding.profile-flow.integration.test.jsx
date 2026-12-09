@@ -35,6 +35,9 @@ function OnboardingRouteProbe() {
         {game.profilePrompt.kind === "missing" && !game.profilePrompt.found && (
           <button onClick={game.startNewGame}>START NEW GAME</button>
         )}
+        {game.profilePrompt.kind === "error" && game.profilePrompt.found && !game.profilePrompt.invalid && (
+          <button onClick={game.continueWithLocalBackup}>CONTINUE WITH DEVICE SAVE</button>
+        )}
         <button onClick={game.retryLoad}>RETRY LOAD</button>
       </main>
     );

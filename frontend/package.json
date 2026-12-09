@@ -66,7 +66,7 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
-    "build:android": "node scripts/validate-android-backend.cjs && craco build",
+    "build:android": "node scripts/validate-android-backend.cjs && craco build && cap sync android",
     "test:android-config": "node --test scripts/validate-android-backend.test.cjs",
     "test": "craco test"
   },

@@ -1,8 +1,31 @@
 import * as C from "./config";
-import { addHeroXp, addTowerXp, completeWave } from "./logic";
+import { addHeroXp, addTowerXp, completeWave, heroDerived } from "./logic";
 import { mergeClasslessBattleResults } from "./classlessBattleResults";
+import { classlessMaxHp } from "./classlessCombatEffects";
 
 const heroId = (hero) => hero?.cls ? hero.id : hero?.identity?.id;
+
+// A clear restores half of missing health. Endurance can add at most ten
+// percentage points, so it improves recovery without turning a clear into a
+// full heal. Older heroes without the stat retain the exact 50% baseline.
+export function waveClearRecoveryAmount(hero, missingHp) {
+  const endurance = Number(hero?.endurance ?? hero?.stats?.endurance ?? hero?.combat?.stats?.endurance ?? hero?.attributes?.endurance ?? 0);
+  const recoveryFraction = 0.5 + Math.min(0.1, Math.max(0, Number.isFinite(endurance) ? endurance : 0) * 0.005);
+  return Math.max(0, Number(missingHp) || 0) * recoveryFraction;
+}
+
+function recoverHeroAfterClear(hero) {
+  if (!hero) return;
+  if (hero.cls) {
+    const maxHp = heroDerived(hero).maxHp;
+    if (hero.hp > 0 && hero.hp < maxHp) hero.hp = Math.min(maxHp, hero.hp + waveClearRecoveryAmount(hero, maxHp - hero.hp));
+    return;
+  }
+  if (hero.combat && hero.combat.hp > 0) {
+    const maxHp = classlessMaxHp(hero);
+    if (hero.combat.hp < maxHp) hero.combat.hp = Math.min(maxHp, hero.combat.hp + waveClearRecoveryAmount(hero, maxHp - hero.combat.hp));
+  }
+}
 
 // Prepare the exact profile update used by Battle.onEnd. The result staging
 // happens before mutate receives its disposable draft, so malformed classless
@@ -46,6 +69,9 @@ export function stageBattleCompletion({ state, sim, result, heroIds, waveNumber 
 
   const applyToDraft = (draft) => {
     if (!draft || typeof draft !== "object") throw new TypeError("Invalid battle completion draft");
+    // A successful wave applies recovery/rewards once even if the persistence
+    // boundary retries the same staged completion against the same profile.
+    if (victory && (Number(draft.lastCompletedWave) === waveNumber || Number(draft.wave) !== waveNumber)) return;
     draft.gold = sim.gold;
     draft.metal = sim.metal;
     draft.stone = sim.stone;
@@ -76,6 +102,7 @@ export function stageBattleCompletion({ state, sim, result, heroIds, waveNumber 
           hero.progression = structuredClone(completed.progression);
         }
       }
+      if (victory) recoverHeroAfterClear(hero);
     }
 
     (draft.towers || []).forEach((tower, index) => {

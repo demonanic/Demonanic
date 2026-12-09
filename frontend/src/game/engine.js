@@ -4,12 +4,14 @@
 // accumulates XP gains, returned to the UI at wave end.
 import * as C from "./config";
 import { heroDerived, towerDerived, makeSingleEnemy } from "./logic";
-import { rollEquipmentDrop } from "./equipment";
+import { rollEquipmentDrop, addEquipmentReward } from "./equipment";
 import { unlockedAbilities, getAbility, MAGE_SPELLS } from "./perks";
+import { perkEffects } from "./perks";
 import { logicalTowerPosition } from "./towerPlacement";
 import { HERO_BASELINE } from "./heroModel";
-import { classlessCombatEffects, classlessMaxHp } from "./classlessCombatEffects";
-import { aggregateEquipmentStats } from "./equipment";
+
+import { classlessCombatEffects, classlessEquipmentDerived, classlessMaxHp } from "./classlessCombatEffects";
+
 import { getUnlockedClasslessAbilities, validateClasslessAbilityUse } from "./classlessAbilities";
 import { HERO_SPRITE_ATLAS, selectHeroSpriteFrame } from "./heroSprite";
 import { getEquippedHeroWeaponType, HERO_WEAPON_ASSETS } from "./heroWeapon";
@@ -64,6 +66,8 @@ function classlessHeroRef(hero) {
     set hp(value) { hero.combat.hp = value; },
     get maxHp() { return classlessMaxHp(hero); },
     get stats() { return hero.combat.stats; },
+    get spellbook() { return hero.spellbook; },
+    get equippedSpells() { return hero.equippedSpells; },
     get shield() { return Number(hero.combat.shield) || 0; },
     set shield(value) { hero.combat.shield = value; },
     get manual() { return !!hero.manual; },
@@ -74,39 +78,39 @@ function classlessHeroRef(hero) {
 function classlessHeroDerived(hero) {
   const combat = hero.combat;
   const attack = combat.basicAttack;
-  const gear = aggregateEquipmentStats(hero.equipment);
-  const stats = {
-    attack: (Number(combat.stats.attack) || 0) + gear.attack,
-    defense: (Number(combat.stats.defense) || 0) + gear.defense,
-    agility: (Number(combat.stats.agility) || 0) + gear.agility,
-    intelligence: (Number(combat.stats.intelligence) || 0) + gear.intelligence,
-  };
+
+
   const effects = classlessCombatEffects(hero.progression?.ownedNodeIds);
-  const attackDamage = attack.damage + ((Number(stats.attack) || 10) - HERO_BASELINE.stats.attack);
+  const equipment = classlessEquipmentDerived(hero);
+  const perks = equipment.perks || perkEffects(hero);
+  const attackDamage = equipment.attack;
   return {
-    maxHp: classlessMaxHp(hero),
+    maxHp: equipment.maxHp,
     // Baseline attack stat 10 maps to the approved 16 weapon damage; each
     // allocated Attack point adds one weapon damage, matching legacy stat scaling.
     attack: attackDamage,
     damage: attackDamage,
     range: attack.range,
     rangeMode: attack.rangeMode,
-    rate: attack.intervalSeconds / (1 + effects.attackSpeed),
+    rate: attack.intervalSeconds * Math.max(0.45, 1 - perks.attackRatePct) / (1 + effects.attackSpeed),
     movementSpeed: attack.movementSpeed,
     magic: false,
     damageType: null,
-    defense: stats.defense,
-    agility: stats.agility,
-    intelligence: stats.intelligence,
-    critChance: Math.min(0.5, attack.criticalChance + gear.critChance / 100 + effects.critChance),
-    critMult: Math.min(2.5, attack.criticalDamageMultiplier + gear.critDamage / 100 + effects.critDamage),
-    dodge: C.dodgeChance(stats.agility),
-    lowHpDodge: 0,
-    moveSpeedMultiplier: 1,
-    abilityDamageMultiplier: 1,
-    perkEffects: {},
-    cooldownMultiplier: 1 - effects.cooldownReduction,
-    damageReduction: effects.damageReduction,
+
+    defense: equipment.defense,
+    agility: equipment.agility,
+    intelligence: equipment.intelligence,
+    endurance: equipment.endurance,
+    critChance: equipment.critChance,
+    critMult: equipment.critMult,
+    dodge: Math.min(0.5, C.dodgeChance(equipment.agility) + perks.dodgePct),
+    lowHpDodge: perks.lowHpDodgePct,
+    moveSpeedMultiplier: 1 + perks.moveSpeedPct,
+    abilityDamageMultiplier: 1 + perks.abilityDamagePct,
+    perkEffects: perks,
+    cooldownMultiplier: Math.max(0.5, (1 - effects.cooldownReduction) * Math.max(0.5, 1 - perks.cooldownPct)),
+    damageReduction: Math.min(0.3, effects.damageReduction + perks.damageReductionPct),
+
     regeneration: effects.regeneration,
     regenerationBelowHalf: effects.regenerationBelowHalf,
     evasion: effects.evasion,
@@ -115,7 +119,19 @@ function classlessHeroDerived(hero) {
     lifesteal: effects.lifesteal,
     decoyChance: effects.decoyChance,
     classlessEffects: effects,
-    gear,
+
+    shieldAbilityDamageMultiplier: 1 + perks.shieldAbilityDamagePct,
+    healPower: 1 + equipment.intelligence / 100 + perks.healPct,
+    barrierMultiplier: 1 + perks.barrierPct,
+    lowHpDefense: perks.lowHpDefense,
+    lowHpDamage: perks.lowHpDamagePct,
+    executionDamage: perks.executionDamagePct,
+    highHpDamage: perks.highHpDamagePct,
+    critHealPct: perks.critHealPct,
+    reactionBonus: perks.reactionBonus,
+    multiTarget: perks.multiTarget,
+    range: attack.range + perks.range,
+
     bloodPriceBonus: effects.bloodPriceBonus,
     bloodPriceCost: effects.bloodPriceCost,
     color: hero.appearance?.identityColor || "#22D3EE",
@@ -124,7 +140,7 @@ function classlessHeroDerived(hero) {
 }
 
 function heroMovementSpeed(hero, legacyBase, currentTime, applyLegacyModifiers = false) {
-  if (hero.classless) return hero.d.movementSpeed;
+  if (hero.classless) return hero.d.movementSpeed * hero.d.moveSpeedMultiplier * (hero.speedRushUntil > currentTime ? 1.5 : 1);
   const modifier = applyLegacyModifiers
     ? hero.d.moveSpeedMultiplier * (hero.speedRushUntil > currentTime ? 1.5 : 1)
     : 1;
@@ -214,8 +230,8 @@ export class Engine {
         interposeReduction: 0,
         interposeTarget: null,
         untargetableUntil: 0,
-        maxMana: classless ? 0 : Math.round(70 + (h.level || 1) * 5 + (d.intelligence || 10) * 1.5),
-        mana: classless ? 0 : Math.round(70 + (h.level || 1) * 5 + (d.intelligence || 10) * 1.5),
+        maxMana: Math.round(70 + (classless ? (h.progression?.level || 1) : (h.level || 1)) * 5 + (d.intelligence || 10) * 1.5),
+        mana: Math.round(70 + (classless ? (h.progression?.level || 1) : (h.level || 1)) * 5 + (d.intelligence || 10) * 1.5),
         currentTarget: null,
         speedRushUntil: 0,
         classlessCombatState: classless ? { lastDamageAt: 0, sustainSecond: -1, sustainRestored: 0,
@@ -260,6 +276,10 @@ export class Engine {
 
     this.barricades = (Array.isArray(sim.barricades) ? sim.barricades : [])
       .map((b, lane) => ({ lane, ref: b, x: laneX(lane), y: WALL_Y }));
+
+    // Lock the exact spawn lanes before the scout overlay is shown, so the
+    // preview and subsequent spawns use the same lane choice.
+    for (const enemy of this.spawnQueue) enemy._scoutLane = pickLane(this, enemy);
   }
 
   start() {
@@ -340,7 +360,7 @@ export class Engine {
         resourceCost: capability.resourceCost, color: h.d.color,
         cooldown, available: h.alive && cooldown <= 0 && !!target && this._classlessCanPayActiveCost(h), targetMode: "enemy", range: h.d.range,
         reason: !h.alive ? "unavailable" : cooldown > 0 ? "cooldown" : !this._classlessCanPayActiveCost(h) ? "health_cost" : target ? null : "no_target" };
-      return [sharedStrike, ...getUnlockedClasslessAbilities(h.model).map((definition) => {
+      const classlessAbilities = getUnlockedClasslessAbilities(h.model).map((definition) => {
         const abilityCooldown = Math.max(0, h.abilityCooldowns[definition.id] || 0);
         const inRangeTargets = definition.requiresTarget
           ? this.active.filter((enemy) => this._isValidClasslessTarget(h, enemy)) : [];
@@ -366,7 +386,19 @@ export class Engine {
           available: validation.ok && canPayHealthCost, targetMode: definition.targetMode,
           range: definition.rangeMode === "hero_attack_range" ? h.d.range : definition.range,
           radius: definition.adjacentRadius, reason: !canPayHealthCost ? "health_cost" : validation.reason };
-      })];
+      });
+      const legacyAbilities = unlockedAbilities(h.model).map((ability) => {
+        const cooldown = Math.max(0, h.abilityCooldowns[ability.id] || 0);
+        const available = h.alive && cooldown <= 0 && this._hasAbilityTarget(h, ability);
+        return { id: ability.id, name: ability.name, desc: ability.desc, color: ability.color,
+          cooldown, cooldownSeconds: ability.cooldown, available,
+          targetMode: ["shield_bash", "backstab", "life_steal", "piercing_shot", "focus_volley"].includes(ability.effect)
+            ? "enemy" : ability.effect === "firestorm" ? "area" : null,
+          range: ability.effect === "shield_bash" ? 190 : ["backstab", "life_steal"].includes(ability.effect) ? 300 : h.d.range,
+          radius: ability.effect === "firestorm" ? 70 : null,
+          reason: !h.alive ? "unavailable" : cooldown > 0 ? "cooldown" : available ? null : "no_target" };
+      });
+      return [sharedStrike, ...classlessAbilities, ...legacyAbilities];
     }
     return unlockedAbilities(h.ref).map((a) => {
       const cooldown = Math.max(0, h.abilityCooldowns[a.id] || 0);
@@ -447,20 +479,36 @@ export class Engine {
     if (!status || status.targetMode !== "area" || !h || Math.hypot(x - h.x, y - h.y) > status.range) {
       return { valid: false, targets: [] };
     }
-    const damageType = h.ref.cls === "mage" ? C.DAMAGE_TYPES.ARCANE : C.DAMAGE_TYPES.KNIGHT_MELEE;
+    const damageType = h.classless ? null : h.ref.cls === "mage" ? C.DAMAGE_TYPES.ARCANE : C.DAMAGE_TYPES.KNIGHT_MELEE;
     const targets = this.active.filter((enemy) => enemy.hp > 0 &&
       Math.hypot(enemy.x - x, enemy.y - y) <= status.radius &&
-      C.affinityMultiplier(enemy, damageType) > 0 &&
+      (!damageType || C.affinityMultiplier(enemy, damageType) > 0) &&
       !(h.d.magic && enemy.magicImmune));
     return { valid: targets.length > 0, targets };
   }
 
   _hasAbilityTarget(h, ability) {
-    const damageType = h.ref.cls === "knight" ? C.DAMAGE_TYPES.KNIGHT_MELEE
+    if (h.classless) {
+      const canDamage = (enemy) => enemy?.hp > 0;
+      switch (ability.effect) {
+        case "mend": return this.heroes.some((ally) => ally.alive && ally !== h && ally.ref.hp < ally.d.maxHp);
+        case "fortress_pulse": case "barrier": case "speed_rush": return h.alive;
+        case "shield_bash": return canDamage(this._nearestEnemy(h.x, h.y, 190));
+        case "backstab": return canDamage(this._selectTarget(h) || this._nearestEnemy(h.x, h.y, 300));
+        case "life_steal": return canDamage(this._nearestEnemy(h.x, h.y, 300));
+        case "firestorm": {
+          const target = this._nearestEnemy(h.x, h.y, h.d.range);
+          return !!target && this.active.some((enemy) => canDamage(enemy) && Math.hypot(enemy.x - target.x, enemy.y - target.y) <= 70);
+        }
+        case "piercing_shot": case "focus_volley": return canDamage(this._selectTarget(h));
+        default: return true;
+      }
+    }
+    const damageType = h.classless ? null : h.ref.cls === "knight" ? C.DAMAGE_TYPES.KNIGHT_MELEE
       : h.ref.cls === "rouge" ? C.DAMAGE_TYPES.ROUGE_MELEE
       : h.ref.cls === "archer" ? C.DAMAGE_TYPES.ARCHER_RANGED
       : C.DAMAGE_TYPES.ARCANE;
-    const canDamage = (enemy) => enemy?.hp > 0 && C.affinityMultiplier(enemy, damageType) > 0;
+    const canDamage = (enemy) => enemy?.hp > 0 && (!damageType || C.affinityMultiplier(enemy, damageType) > 0);
     switch (ability.effect) {
       case "shield_bash":
         return canDamage(this._nearestEnemy(h.x, h.y, 190));
@@ -487,8 +535,8 @@ export class Engine {
 
   getHeroSpellStatus(index) {
     const h = this.heroes[index];
-    if (!h || h.ref.cls !== "mage") return [];
-    const level = Math.max(1, Number(h.ref.level) || 1);
+    if (!h) return [];
+    const level = Math.max(1, Number(h.classless ? h.model.progression?.level : h.ref.level) || 1);
     const intelligence = Math.max(0, Number(h.d.intelligence) || 0);
     const equippedIds = Array.isArray(h.ref.equippedSpells) ? h.ref.equippedSpells : [];
     const learned = (h.ref.spellbook || []).filter((spell) => equippedIds.includes(spell.id)).map((spell) => ({
@@ -497,7 +545,7 @@ export class Engine {
       mana: Number(spell.manaCost || spell.baseMana) || 15,
       cooldown: 7, range: 340, power: Number(spell.strength || spell.basePower) || 0.8,
     }));
-    const spells = learned.length ? learned : MAGE_SPELLS;
+    const spells = learned.length ? learned : h.classless ? [] : MAGE_SPELLS;
     return spells.map((spell) => {
       const cost = Math.max(8, Math.round((spell.mana || spell.manaCost || spell.baseMana || 15) * (1 - Math.min(0.25, Math.max(0, level - 1) * 0.01))));
       const cooldown = Math.max(0, h.spellCooldowns[spell.id] || 0);
@@ -554,7 +602,7 @@ export class Engine {
     const h = this.heroes[index];
     const customSpell = (h?.ref?.equippedSpells || []).includes(spellId) ? (h.ref.spellbook || []).find((item) => item.id === spellId) : null;
     const spell = customSpell ? { ...customSpell, researched: true, short: String(customSpell.name || "SPELL").toUpperCase(), color: ({ fire: "#FF6600", ice: "#00F3FF", poison: "#39FF14", electric: "#FFE600", mind: "#A855F7" })[customSpell.element] || "#E879F9", mana: Number(customSpell.manaCost || customSpell.baseMana) || 15, cooldown: 7, range: 340, power: Number(customSpell.strength || customSpell.basePower) || 0.8 } : MAGE_SPELLS.find((item) => item.id === spellId);
-    if (!h || !h.alive || h.ref.cls !== "mage" || !spell) return false;
+    if (!h || !h.alive || (h.classless && !customSpell) || !spell) return false;
     const status = this.getHeroSpellStatus(index).find((item) => item.id === spellId);
     if (!status || !status.available) return false;
     if (targetOrPoint?.enemy && !this.getMageSpellTargets(index, spellId).some((item) => item.enemy === targetOrPoint.enemy)) return false;
@@ -660,10 +708,12 @@ export class Engine {
 
   useHeroAbility(index, abilityId, targetOrPoint = null) {
     const h = this.heroes[index];
-    if (h?.classless) return abilityId === HERO_BASELINE.sharedStrike.id
-      ? this.useSharedStrike(index, targetOrPoint?.enemy || targetOrPoint)
-      : this.executeClasslessAbility(index, abilityId, targetOrPoint);
-    const ability = getAbility(h?.ref, abilityId);
+    if (h?.classless) {
+      if (abilityId === HERO_BASELINE.sharedStrike.id) return this.useSharedStrike(index, targetOrPoint?.enemy || targetOrPoint);
+      if (getUnlockedClasslessAbilities(h.model).some((item) => item.id === abilityId)) return this.executeClasslessAbility(index, abilityId, targetOrPoint);
+      // The historical skill trees remain usable by any classless hero.
+    }
+    const ability = getAbility(h?.classless ? h.model : h?.ref, abilityId);
     if (!h || !h.alive || !ability) return false;
     const remaining = h.abilityCooldowns[ability.id] || 0;
     if (remaining > 0 || !this._hasAbilityTarget(h, ability)) return false;
@@ -956,6 +1006,14 @@ export class Engine {
 
   _applyAbilityDamage(h, target, multiplier, label, stunSeconds = 0) {
     if (!target || target.hp <= 0) return false;
+    if (h.classless) {
+      const dealt = this._applyHit({ sourceId: `H${h.i}`, target,
+        dmg: h.d.attack * multiplier * h.d.abilityDamageMultiplier,
+        magic: false, damageType: null, critChance: h.d.critChance, critMult: h.d.critMult,
+        classless: true, heroIndex: h.i, ability: true, damageCategory: "weapon" });
+      if (dealt && stunSeconds > 0 && target.hp > 0) target.stunUntil = Math.max(target.stunUntil || 0, this.time + stunSeconds);
+      return dealt;
+    }
     const damageType = h.ref.cls === "knight" ? C.DAMAGE_TYPES.KNIGHT_MELEE : h.ref.cls === "rouge" ? C.DAMAGE_TYPES.ROUGE_MELEE : h.ref.cls === "archer" ? C.DAMAGE_TYPES.ARCHER_RANGED : C.DAMAGE_TYPES.ARCANE;
     const affinity = C.affinityMultiplier(target, damageType);
     if (affinity <= 0) {
@@ -1190,7 +1248,7 @@ export class Engine {
   }
 
   injectEnemy(e) {
-    e.x = laneX(pickLane(this, e)); e.y = 12;
+    e.x = laneX(e._scoutLane ?? pickLane(this, e)); e.y = 12;
     e.lane = Math.round(e.x / (W / LANES) - 0.5);
     e.dmgBy = {}; e.atkCd = 0; e.state = "advance";
     this.active.push(e);
@@ -1227,7 +1285,7 @@ export class Engine {
       const capInZone = Math.max(4, this.wave.total * 0.5);
       if (this.active.length < capInZone) {
         const e = this.spawnQueue.shift();
-        e.x = laneX(pickLane(this, e)); e.y = 10 + Math.random() * 20;
+        e.x = laneX(e._scoutLane ?? pickLane(this, e)); e.y = 10 + Math.random() * 20;
         e.lane = Math.round(e.x / (W / LANES) - 0.5);
         e.dmgBy = {}; e.atkCd = 0; e.state = "advance";
         this.active.push(e);
@@ -1514,20 +1572,37 @@ export class Engine {
     if (Number(this.sim.guildBlockadeActiveUntil) > Date.now() &&
       laneBarricade?.ref?.hp > 0 &&
       Math.abs(e.y - WALL_Y) < 16 && e.y < WALL_Y + 4) return;
-    // Boss special: a targeted, proximity-based napalm bottle.
-    // It no longer damages every hero simultaneously. The target is the nearest
-    // living hero or tower inside the boss's configured attack range.
+    // Boss abilities are identity-specific and target actual defenders.
     if (e.boss) {
       e.abilityCd = (e.abilityCd == null ? 5 : e.abilityCd) - dt;
       if (e.abilityCd <= 0) {
         const range = e.attackRange || 420;
         const target = this._nearestDefender(e.x, e.y, range);
-        if (target) {
+        if (!target) e.abilityCd = 1;
+        else if (e.type === "demon") {
           e.abilityCd = 6;
           for (let k = 0; k < 2; k++) this.injectEnemy(makeSingleEnemy(this.sim, "skeleton"));
           this._throwNapalm(e, target);
+        } else if (e.type === "imperialNecromancer") {
+          e.abilityCd = 8;
+          for (let k = 0; k < 3; k++) this.injectEnemy(makeSingleEnemy(this.sim, "skeleton"));
+          const undeadNearby = this.active.filter((enemy) => enemy !== e && enemy.type === "skeleton" &&
+            enemy.hp > 0 && Math.hypot(enemy.x - e.x, enemy.y - e.y) <= 180).length;
+          const restored = Math.min(e.maxHp - e.hp, undeadNearby * e.maxHp * 0.015);
+          e.hp += restored;
+          this._float(e.x, e.y - 25, `RAISE · +${Math.round(restored)}`, e.color);
+          this.effects.push({ kind: "boss_raise", x: e.x, y: e.y, r: 24, life: 0.65, color: e.color });
+        } else if (e.type === "nuclearBehemoth") {
+          e.abilityCd = 7.5;
+          this._bossShockwave(e, target);
+        } else if (e.type === "abyssalMatriarch") {
+          e.abilityCd = 8;
+          this.injectEnemy(makeSingleEnemy(this.sim, "stormWraith"));
+          this.injectEnemy(makeSingleEnemy(this.sim, "stormWraith"));
+          this._throwEnemyBolt(e, target, e.damage * 1.15, e.color, true);
         } else {
-          e.abilityCd = 1;
+          e.abilityCd = 6;
+          this._throwNapalm(e, target);
         }
       }
     }
@@ -1540,18 +1615,18 @@ export class Engine {
     if (e.type === "warlock") {
       e.abilityCd = (e.abilityCd == null ? 3 : e.abilityCd) - dt;
       if (e.abilityCd <= 0) {
-        // Warlocks are Mage Hunters: Mage first, then any living hero, then
-        // tower fallback. This gives the archetype a clear battlefield role
+        // Warlocks pressure spell users first, then any living hero, then
+        // a tower. Their target selection follows progression, not identity.
         // and prevents the old tower-wrapper dereference crash.
         const target =
-          this._nearestMageEntity(e.x, e.y, 300) ||
+          this._nearestSpellUserEntity(e.x, e.y, 300) ||
           this._nearestHeroEntity(e.x, e.y, 300) ||
           this._nearestTower(e.x, e.y, 300);
 
         if (target?.kind === "hero") {
           this._enemyAttack(e, target);
-          if (target.obj?.ref?.type === "mage") {
-            this._float(target.obj.x, target.obj.y - 22, "MAGE HUNT", e.color);
+          if ((target.obj?.ref?.equippedSpells || []).length || (target.obj?.ref?.spellbook || []).length) {
+            this._float(target.obj.x, target.obj.y - 22, "SPELL HUNT", e.color);
           }
           e.abilityCd = 4.5;
         } else if (target?.kind === "tower") {
@@ -1574,27 +1649,30 @@ export class Engine {
       }
     }
     const baseMoveSpeed =
+      e.type === "hellhound" ? e.speed * 1.25 * commanderBoost :
       e.type === "goblin" ? e.speed * 1.18 * commanderBoost :
       e.type === "darkElf" ? e.speed * 1.08 * commanderBoost :
       e.type === "slime" ? e.speed * 0.92 * commanderBoost :
       e.type === "reaper" ? e.speed * 1.05 * commanderBoost :
       e.speed * commanderBoost;
     if (e.rootUntil > this.time) return;
-    const moveSpeed = baseMoveSpeed * (e.slowUntil > this.time ? (e.slowMultiplier || 1) : 1);
+    const barricadeSlow = !e.floats && laneBarricade?.ref?.hp > 0 ? 0.6 : 1;
+    const moveSpeed = baseMoveSpeed * barricadeSlow * (e.slowUntil > this.time ? (e.slowMultiplier || 1) : 1);
 
     // Floating enemies bypass barricades, preserving their distinct identity.
     // Reapers and lieutenants can peel toward heroes; orcs pressure towers.
-    if (tactical && (e.type === "reaper" || e.type === "orc" || e.type === "lieutenant" || e.type === "ghost" || e.type === "darkElf" || e.type === "warlock")) {
+    if (tactical && (e.type === "reaper" || e.type === "orc" || e.type === "lieutenant" || e.type === "ghost" || e.type === "darkElf" || e.type === "warlock" || e.type === "stormWraith")) {
       const target = tactical.obj;
       const dist = Math.hypot(target.x - e.x, target.y - e.y) || 1;
       // Dark Elves are ranged tower hunters; Warlocks cast ranged bolts while
       // retaining their separate Mage-Hunter drain ability above.
-      const ranged = e.type === "darkElf" || e.type === "warlock";
-      const attackRange = e.type === "darkElf" ? 245 : e.type === "warlock" ? 225 : e.type === "reaper" ? 34 : 30;
+      const ranged = e.type === "darkElf" || e.type === "warlock" || e.type === "stormWraith";
+      const attackRange = e.type === "darkElf" ? 245 : e.type === "warlock" ? 225 : e.type === "stormWraith" ? 190 : e.type === "reaper" ? 34 : 30;
       if (ranged && dist <= attackRange) {
         if (e.atkCd <= 0) {
-          this._throwEnemyBolt(e, tactical, e.type === "darkElf" ? e.damage * 1.15 : e.damage, e.type === "darkElf" ? "#F43F5E" : "#C026D3", e.type === "warlock");
-          e.atkCd = e.type === "darkElf" ? 1.35 : 1.65;
+          const color = e.type === "darkElf" ? "#F43F5E" : e.type === "stormWraith" ? e.color : "#C026D3";
+          this._throwEnemyBolt(e, tactical, e.type === "darkElf" ? e.damage * 1.15 : e.damage, color, e.type !== "darkElf");
+          e.atkCd = e.type === "darkElf" ? 1.35 : e.type === "stormWraith" ? 1.5 : 1.65;
         }
         return;
       }
@@ -1607,7 +1685,7 @@ export class Engine {
       }
       // Ranged enemies hold a firing lane; melee specialists peel toward
       // nearby targets but resume advancing if the target escapes.
-      const peelRange = e.type === "reaper" ? 260 : ranged ? 300 : 150;
+      const peelRange = e.type === "reaper" ? 260 : e.type === "stormWraith" ? 240 : ranged ? 300 : 150;
       if (dist <= peelRange) {
         if (ranged && dist < attackRange * 0.55) {
           e.x -= ((target.x - e.x) / dist) * moveSpeed * dt;
@@ -1626,7 +1704,7 @@ export class Engine {
       if (e.atkCd <= 0) {
         bar.ref.hp = Math.max(0, bar.ref.hp - e.damage);
         e.hp = Math.max(0, e.hp - C.BARRICADE.collisionDamage);
-        e.atkCd = e.type === "orc" ? 1.15 : e.type === "goblin" ? 0.65 : 0.8;
+        e.atkCd = e.type === "orc" ? 1.15 : e.type === "hellhound" ? 0.55 : e.type === "goblin" ? 0.65 : 0.8;
         if (e.hp <= 0) { this._killEnemy(e, null); return; }
       }
       return;
@@ -1639,7 +1717,7 @@ export class Engine {
     if (blocker) {
       if (e.atkCd <= 0) {
         this._enemyAttack(e, blocker);
-        e.atkCd = e.type === "reaper" ? 0.72 : e.type === "goblin" ? 0.65 : e.type === "orc" ? 1.15 : 1.0;
+        e.atkCd = e.type === "reaper" ? 0.72 : e.type === "hellhound" ? 0.55 : e.type === "goblin" ? 0.65 : e.type === "orc" ? 1.15 : 1.0;
       }
       return;
     }
@@ -1689,6 +1767,50 @@ export class Engine {
       }
     }
     return best;
+  }
+
+  _bossShockwave(boss, centerTarget) {
+    const center = centerTarget?.obj;
+    if (!center) return false;
+    const radius = 128;
+    let hits = 0;
+    for (const hero of this.heroes) {
+      if (!hero.alive) continue;
+      const distance = Math.hypot(hero.x - center.x, hero.y - center.y);
+      if (distance > radius) continue;
+      if (Math.random() < this._heroDodgeChance(hero, true)) {
+        this._float(hero.x, hero.y - 20, "DODGE", "#84CC16");
+        continue;
+      }
+      const falloff = 1 - 0.35 * distance / radius;
+      let damage = hero.classless
+        ? this._classlessReducedDamage(hero, boss.damage * 1.45 * falloff)
+        : this._legacyInterposedDamage(hero, boss.damage * 1.45 * falloff);
+      if (hero.ref.shield > 0) {
+        const absorbed = Math.min(hero.ref.shield, damage);
+        hero.ref.shield -= absorbed;
+        damage -= absorbed;
+      }
+      if (hero.classless) this._resolveClasslessHeroDamage(hero, damage);
+      else hero.ref.hp = Math.max(0, hero.ref.hp - damage);
+      if (!hero.classless && hero.ref.hp <= 0 && hero.alive) {
+        hero.alive = false;
+        this.sim.morale = clamp(this.sim.morale + C.MORALE.heroDefeat);
+      }
+      this._float(hero.x, hero.y - 20, "-" + Math.round(damage), boss.color);
+      hits++;
+    }
+    for (const tower of this.towers) {
+      if (tower.ref.hp <= 0 || Math.hypot(tower.x - center.x, tower.y - center.y) > radius) continue;
+      const damage = boss.damage * 1.45 * 0.8;
+      tower.ref.hp = Math.max(0, tower.ref.hp - damage);
+      this._float(tower.x, tower.y - 20, "-" + Math.round(damage), boss.color);
+      if (tower.ref.hp <= 0) this.sim.morale = clamp(this.sim.morale + C.MORALE.towerDestroyed);
+      hits++;
+    }
+    this.effects.push({ kind: "boss_shockwave", x: center.x, y: center.y, r: radius, life: 0.7, color: boss.color });
+    this._float(center.x, center.y - 28, hits ? "GROUND BREAKER" : "MISSED", boss.color);
+    return hits > 0;
   }
 
   _throwNapalm(e, target) {
@@ -1809,9 +1931,10 @@ export class Engine {
   _classlessReducedDamage(hero, rawDamage) {
     const state = hero.classlessCombatState;
     const lastStand = state?.lastStandUntil > this.time ? hero.d.lastStand : 0;
+    const lowHpDefense = hero.ref.hp / Math.max(1, hero.d.maxHp) < 0.35 ? hero.d.lowHpDefense : 0;
     const interpose = hero.interposeUntil > this.time ? hero.interposeReduction : 0;
     const formation = this._classlessFormationReduction(hero);
-    const reduction = Math.min(0.30, Math.max(0, hero.d.damageReduction + lastStand + interpose + formation));
+    const reduction = Math.min(0.30, Math.max(0, hero.d.damageReduction + lowHpDefense + lastStand + interpose + formation));
     return C.damageAfterDefense(rawDamage, hero.d.defense) * (1 - reduction);
   }
 
@@ -1943,7 +2066,7 @@ export class Engine {
       y: e.y,
       launchX: e.x,
       launchY: e.y,
-      targetSearchRange: e.type === "darkElf" ? 245 : e.type === "warlock" ? 225
+      targetSearchRange: e.type === "darkElf" ? 245 : e.type === "warlock" ? 225 : e.type === "stormWraith" ? 220
         : Math.hypot(obj.x - e.x, obj.y - e.y),
       tx: obj.x,
       ty: obj.y,
@@ -2034,7 +2157,7 @@ export class Engine {
       if (h.classless) this._resolveClasslessHeroDamage(h, dmg);
       else h.ref.hp = Math.max(0, h.ref.hp - dmg);
       if (dmg > 0) this._triggerHeroReaction(h, "ally");
-      if (e.boss) e.hp = Math.min(e.maxHp, e.hp + dmg * 0.5); // Demon Lord lifesteal
+      if (e.type === "demon") e.hp = Math.min(e.maxHp, e.hp + dmg * 0.5); // Three-Headed Demon lifesteal
       this._float(h.x, h.y - 20, "-" + Math.round(dmg), "#FF3366");
       if (!h.classless && h.ref.hp <= 0 && h.alive) {
         h.alive = false;
@@ -2170,6 +2293,11 @@ export class Engine {
     let damage = p.dmg * affinity;
     if (p.damageCategory === "weapon") damage *= 1 + effects.weaponDamage;
     if (p.damageType === C.DAMAGE_TYPES.ARCANE) damage *= 1 + (effects.arcaneDamage || 0);
+    const perk = hero.d.perkEffects || {};
+    const targetHpFraction = target.hp / Math.max(1, target.maxHp);
+    if (targetHpFraction < 0.35) damage *= 1 + (perk.lowHpDamagePct || 0);
+    if (targetHpFraction < 0.25) damage *= 1 + (perk.executionDamagePct || 0);
+    if (targetHpFraction > 0.70) damage *= 1 + (perk.highHpDamagePct || 0);
     let situationalBonus = p.situationalBonus || 0;
     if (p.ability) situationalBonus += hero.d.bloodPriceBonus || 0;
     const state = hero.classlessCombatState;
@@ -2235,6 +2363,19 @@ export class Engine {
     }
     if (openingBonus > 0) this.effects.push({ kind: "opening", x: target.x, y: target.y, r: 18, life: 0.32, color: "#F59E0B" });
     if (echoMarks.length) this.effects.push({ kind: "echo_hit", x: target.x, y: target.y, r: 16, life: 0.4, color: "#A78BFA" });
+    if (crit && perk.critHealPct > 0) {
+      const healed = this._classlessHeal(hero, damage * perk.critHealPct);
+      if (healed > 0) this._float(hero.x, hero.y - 20, `+${Math.round(healed)}`, "#39FF14");
+    }
+    if (perk.cleave > 1 && p.damageCategory === "weapon" && !p.cleaveApplied) {
+      const [secondary] = this._multiTargetTargets(target, perk.cleave);
+      if (secondary) this._applyHit({ ...p, target: secondary, cleaveApplied: true });
+    }
+    if (perk.multiTarget > 1 && p.damageCategory === "weapon" && !p.cleaveApplied) {
+      for (const other of this._multiTargetTargets(target, perk.multiTarget)) {
+        this._applyHit({ ...p, target: other, dmg: p.dmg * 0.55, cleaveApplied: true });
+      }
+    }
     if (!p.ability && !p.area && hero.d.lifesteal > 0 && damage > 0) {
       const lifestealMultiplier = state.covenantUntil > this.time ? 2 : 1;
       const heal = this._classlessHeal(hero, damage * hero.d.lifesteal * lifestealMultiplier);
@@ -2291,10 +2432,10 @@ export class Engine {
     const tier = C.ENEMY_TIERS[e.tier] || C.ENEMY_TIERS.basic;
     this.sim.gold += tier.gold;
 
-    // Equipment drops are deposited directly into the community Vault.
-    // The drop/rarity economy is tuned separately from the verified gear stats.
+    // Defeated enemies grant real inventory loot; invalid and duplicate item
+    // records are rejected by the shared reward transaction.
     const drop = rollEquipmentDrop(e, this.sim.wave || 1);
-    if (drop) this.sim.vault.push(drop);
+    if (drop) addEquipmentReward(this.sim, drop);
 
     // XP attribution
     if (e.boss) {
@@ -2415,18 +2556,6 @@ export class Engine {
     if (/Weakest|Assassinate/i.test(cfg)) return pick((e) => e.hp, -1);       // lowest HP
     if (/Sniper|strongest/i.test(cfg)) return pick((e) => e.maxHp, 1);        // toughest
     if (/Guard|Defensive/i.test(cfg)) return pick((e) => e.y, 1);            // closest to keep
-    if (h.ref.cls === "mage") {
-      const viable = pool.filter((e) => C.affinityMultiplier(e, C.DAMAGE_TYPES.ARCANE) > 0);
-      if (viable.length) {
-        return viable.reduce((best, e) => {
-          if (!best) return e;
-          const score = C.affinityMultiplier(e, C.DAMAGE_TYPES.ARCANE);
-          const bestScore = C.affinityMultiplier(best, C.DAMAGE_TYPES.ARCANE);
-          return score > bestScore || (score === bestScore && e.hp < best.hp) ? e : best;
-        }, null);
-      }
-      return null;
-    }
     return pick((e) => Math.hypot(e.x - h.x, e.y - h.y), -1);                // nearest (default)
   }
   _support(h, cfg, preferredAlly = null) {
@@ -2477,10 +2606,12 @@ export class Engine {
     return best ? { kind: "hero", obj: best } : null;
   }
 
-  _nearestMageEntity(x, y, r) {
+  _nearestSpellUserEntity(x, y, r) {
     let best = null, bd = r;
     for (const h of this.heroes) {
-      if (!h.alive || this._isHeroUntargetable(h) || h.ref?.type !== "mage") continue;
+      const hasSpellProgression = (h.ref?.equippedSpells || []).length > 0 ||
+        (h.ref?.spellbook || []).length > 0 || (h.model?.progression?.ownedNodeIds || []).includes("A3");
+      if (!h.alive || this._isHeroUntargetable(h) || !hasSpellProgression) continue;
       const d = Math.hypot(h.x - x, h.y - y);
       if (d <= bd) { bd = d; best = h; }
     }
@@ -2517,9 +2648,13 @@ export class Engine {
     }
 
     if (e.type === "warlock") {
-      return this._nearestMageEntity(e.x, e.y, 300)
+      return this._nearestSpellUserEntity(e.x, e.y, 300)
         || this._nearestHeroEntity(e.x, e.y, 300)
         || this._nearestTower(e.x, e.y, 300);
+    }
+
+    if (e.type === "stormWraith") {
+      return this._nearestHeroEntity(e.x, e.y, 260) || this._nearestTower(e.x, e.y, 260);
     }
 
     return null;
@@ -3336,6 +3471,13 @@ export class Engine {
       ctx.closePath(); ctx.fill(); outline();
       eye(-3, 0, 2.2); eye(3, 0, 2.2);
       neon(1.4); ctx.beginPath(); ctx.moveTo(-3, 7); ctx.lineTo(0, 9); ctx.lineTo(3, 7); ctx.stroke();
+    } else if (e.type === "stormWraith") {
+      ctx.fillStyle = "#10182A";
+      ctx.beginPath(); ctx.moveTo(0, -15); ctx.bezierCurveTo(-13, -10, -12, 2, -8, 8);
+      ctx.lineTo(-13, 14); ctx.lineTo(-3, 10); ctx.lineTo(2, 16); ctx.lineTo(8, 8);
+      ctx.bezierCurveTo(13, -1, 9, -12, 0, -15); ctx.closePath(); ctx.fill(); outline();
+      eye(-3, -3, 2); eye(3, -3, 2); neon(2); ctx.beginPath();
+      ctx.moveTo(-7, 5); ctx.lineTo(-1, 1); ctx.lineTo(3, 5); ctx.lineTo(8, -1); ctx.stroke();
     } else if (e.type === "slime") {
       // Low, translucent-looking toxic blob with crown-like drips.
       ctx.fillStyle = "#102016";
@@ -3358,6 +3500,13 @@ export class Engine {
       ctx.moveTo(7, -5); ctx.lineTo(16, -11); ctx.lineTo(10, 1); ctx.closePath(); ctx.fill(); outline();
       eye(-3, 0, 1.8); eye(3, 0, 1.8);
       neon(2.3); ctx.beginPath(); ctx.moveTo(8, 7); ctx.lineTo(16, -5); ctx.stroke();
+    } else if (e.type === "hellhound") {
+      ctx.fillStyle = "#251018";
+      ctx.beginPath(); ctx.ellipse(0, 2, 12, 8, 0, 0, Math.PI * 2); ctx.fill(); outline();
+      ctx.beginPath(); ctx.moveTo(-8, -3); ctx.lineTo(-10, -13); ctx.lineTo(-2, -8);
+      ctx.moveTo(6, -3); ctx.lineTo(13, -12); ctx.lineTo(10, -2); ctx.fill(); outline();
+      eye(-5, -2, 2); eye(5, -2, 2); neon(2.5); ctx.beginPath();
+      ctx.moveTo(-9, 9); ctx.lineTo(-12, 15); ctx.moveTo(7, 9); ctx.lineTo(10, 15); ctx.stroke();
     } else if (e.type === "gnome") {
       // Same family as goblin, but with the distinctive tall neon cap.
       ctx.fillStyle = "#172019";
@@ -3398,6 +3547,14 @@ export class Engine {
       eye(-3, -1, 2); eye(3, -1, 2);
       neon(2.8); ctx.beginPath(); ctx.moveTo(9, 7); ctx.lineTo(16, -10); ctx.stroke();
       neon(2); ctx.beginPath(); ctx.moveTo(13, -14); ctx.lineTo(20, -10); ctx.stroke();
+    } else if (e.type === "ironbound") {
+      ctx.fillStyle = "#151A22";
+      ctx.beginPath(); ctx.moveTo(-13, 11); ctx.lineTo(-12, -9); ctx.lineTo(0, -16);
+      ctx.lineTo(12, -9); ctx.lineTo(13, 11); ctx.closePath(); ctx.fill(); outline();
+      neon(2.4); ctx.beginPath(); ctx.moveTo(-12, -5); ctx.lineTo(12, -5);
+      ctx.moveTo(-12, 4); ctx.lineTo(12, 4); ctx.stroke();
+      eye(-4, -1, 1.6); eye(4, -1, 1.6);
+      ctx.beginPath(); ctx.arc(0, 8, 3, 0, Math.PI * 2); ctx.stroke();
     } else if (e.type === "darkElf") {
       ctx.fillStyle = "#160A16";
       ctx.beginPath(); ctx.moveTo(-9, 11); ctx.lineTo(-8, -6); ctx.lineTo(0, -14); ctx.lineTo(8, -6); ctx.lineTo(9, 11); ctx.closePath(); ctx.fill(); outline();
@@ -3457,6 +3614,12 @@ export class Engine {
         ctx.beginPath(); ctx.arc(-11, 5, 6, 0, Math.PI * 2); ctx.arc(11, 5, 6, 0, Math.PI * 2); ctx.fill();
         neon(2.4);
         ctx.beginPath(); ctx.moveTo(-14, -10); ctx.lineTo(-22, -20); ctx.moveTo(14, -10); ctx.lineTo(22, -20); ctx.stroke();
+      } else if (e.type === "abyssalMatriarch") {
+        neon(2.2);
+        ctx.beginPath(); ctx.moveTo(-13, -11); ctx.lineTo(-18, -27); ctx.lineTo(-5, -17);
+        ctx.lineTo(0, -31); ctx.lineTo(5, -17); ctx.lineTo(18, -27); ctx.lineTo(13, -11); ctx.stroke();
+        ctx.fillStyle = color; ctx.shadowBlur = 14; ctx.shadowColor = color;
+        ctx.beginPath(); ctx.arc(-9, 2, 2.5, 0, Math.PI * 2); ctx.arc(0, 5, 2.5, 0, Math.PI * 2); ctx.arc(9, 2, 2.5, 0, Math.PI * 2); ctx.fill();
       }
     }
 
@@ -3546,12 +3709,12 @@ export class Engine {
 }
 
 function pickLane(engine, e) {
-  // path of least resistance: lowest (barricade hp + tower threat) lane, floats ignore barricades
+  // Ground enemies are funneled into live barricade lanes. Flying enemies
+  // ignore barricades; tower threat does not influence lane choice.
   let best = 0, bestCost = Infinity;
   for (let l = 0; l < LANES; l++) {
     const bar = engine.barricades[l];
-    let cost = e.floats ? 0 : (bar ? bar.ref.hp : 0);
-    for (const t of engine.towers) if (t.ref.hp > 0 && Math.abs(t.x - laneX(l)) < 90) cost += t.d.damage * 3;
+    let cost = !e.floats && bar?.ref?.hp > 0 ? -1000 : 0;
     cost += Math.random() * 40;
     if (cost < bestCost) { bestCost = cost; best = l; }
   }

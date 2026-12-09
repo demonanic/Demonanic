@@ -17,13 +17,46 @@ describe("classless profile persistence adapter", () => {
     expect(loaded.cls).toBeUndefined();
   });
 
-  test("keeps existing class profile normalization", () => {
-    const legacy = createNewState(["knight"]);
-    const before = JSON.parse(JSON.stringify(legacy.heroes[0]));
-    const result = normalizeState(legacy);
-    expect(result.heroes[0].cls).toBe("knight");
-    expect(result.heroes[0].stats).toEqual(before.stats);
-    expect(legacy.heroes[0]).toEqual(before);
+  test("migrates an old class record while retaining its complete historical snapshot", () => {
+    const oldHero = { id: "old-mage-1", key: "mage", cls: "mage", name: "Iona", level: 4, xp: 50,
+      ap: 2, sp: 1, hp: 180, maxHp: 320, stats: { attack: 8, defense: 6, agility: 9, intelligence: 18 },
+      perks: ["Firestorm (AoE)"], equipment: { PrimaryWeapon: { id: "staff-1", slot: "PrimaryWeapon", stats: { attack: 4 } } },
+      abilityCooldowns: { mage_mend_ability: 3 } };
+    const source = { ...createNewState(), heroes: [oldHero], bench: [], academyHeroes: [] };
+    const before = JSON.parse(JSON.stringify(oldHero));
+    const result = normalizeState(source);
+    const migrated = result.heroes[0];
+    expect(migrated.cls).toBeUndefined();
+    expect(migrated.identity).toMatchObject({ id: "old-mage-1", name: "Iona" });
+    expect(migrated.progression).toMatchObject({ level: 4, xp: 50, ap: 2, sp: 1 });
+    expect(migrated.combat.stats).toMatchObject({ attack: 8, intelligence: 18, endurance: 0 });
+    expect(migrated.equipment).toEqual(oldHero.equipment);
+    expect(migrated.perks).toContain("mage_firestorm");
+    expect(migrated.legacyClassRecord).toEqual(before);
+    expect(source.heroes[0]).toEqual(before);
+    const reloaded = normalizeState(JSON.parse(JSON.stringify(result))).heroes[0];
+    expect(reloaded.legacyClassRecord).toEqual(before);
+    expect(reloaded.progression.ap).toBe(2);
+  });
+
+  test.each(["knight", "rouge", "archer", "warrior", "rogue"])("migrates legacy %s identity to the shared model", (legacyClass) => {
+    const oldHero = { id: `legacy-${legacyClass}`, cls: legacyClass, class: legacyClass,
+      name: "Bryn", level: 3, xp: 18, hp: 200, maxHp: 300,
+      stats: { attack: 13, defense: 12, agility: 11, intelligence: 14 }, equipment: {}, perks: [] };
+    const result = normalizeState({ ...createNewState(), heroes: [oldHero], bench: [], academyHeroes: [] });
+    expect(result.heroes[0]).not.toHaveProperty("cls");
+    expect(result.heroes[0].legacyClassRecord).toMatchObject({ cls: legacyClass, class: legacyClass });
+    expect(result.heroes[0].identity).toMatchObject({ id: `legacy-${legacyClass}`, name: "Bryn" });
+    expect(result.heroes[0].progression.level).toBe(3);
+  });
+
+  test.each([["class", "mage"], ["key", "warrior"]])("migrates legacy records stored under %s", (field, legacyClass) => {
+    const oldHero = { id: `field-${legacyClass}`, [field]: legacyClass, name: "Eira", level: 2,
+      hp: 120, maxHp: 260, stats: { attack: 11, defense: 10, agility: 10, intelligence: 12 } };
+    const result = normalizeState({ ...createNewState(), heroes: [oldHero], bench: [], academyHeroes: [] });
+    expect(result.heroes[0].cls).toBeUndefined();
+    expect(result.heroes[0].legacyClassRecord[field]).toBe(legacyClass);
+    expect(result.heroes[0].identity).toMatchObject({ id: oldHero.id, name: "Eira" });
   });
 
   test("repairs malformed optional classless values and tolerates unknown fields", () => {

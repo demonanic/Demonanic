@@ -83,7 +83,7 @@ describe("GameProvider saved profile startup", () => {
     expect(Number(probe.dataset.blockadeCooldown) - now).toBeLessThanOrEqual(62_000);
   });
 
-  test("migrates legacy hero color once without changing class or equipment across reload", () => {
+  test("migrates legacy class hero data to classless combat once across reload", () => {
     const oldHero = createHero("mage");
     delete oldHero.appearance; // shape of a pre-color legacy save
     const oldEquipment = JSON.parse(JSON.stringify(oldHero.equipment));
@@ -91,13 +91,15 @@ describe("GameProvider saved profile startup", () => {
     const color = migrated.heroes[0].appearance.identityColor;
 
     expect(NEON_IDENTITY_COLORS).toContain(color);
-    expect(migrated.heroes[0].cls).toBe("mage");
+    expect(migrated.heroes[0].cls).toBeUndefined();
+    expect(migrated.heroes[0].legacyClassRecord.cls).toBe("mage");
     expect(migrated.heroes[0].equipment).toEqual(oldEquipment);
     expect(oldHero).not.toHaveProperty("appearance");
 
     const reloaded = normalizeState(JSON.parse(JSON.stringify(migrated)));
     expect(reloaded.heroes[0].appearance.identityColor).toBe(color);
-    expect(reloaded.heroes[0].cls).toBe("mage");
+    expect(reloaded.heroes[0].cls).toBeUndefined();
+    expect(reloaded.heroes[0].legacyClassRecord.cls).toBe("mage");
     expect(reloaded.heroes[0].equipment).toEqual(oldEquipment);
   });
 

@@ -15,12 +15,11 @@ describe("equipment-driven classless weapon visuals", () => {
 
   test("an equipment swap immediately changes the rendered weapon mapping", () => {
     const hero = createHeroModel({ id: "weapon-swap" });
+    const sword = { ...createEquipmentItem(1, "PrimaryWeapon", () => 0), id: "equip-sword" };
+    const bow = { ...createEquipmentItem(1, "PrimaryWeapon", () => 0.4), id: "equip-bow" };
     const state = {
       heroes: [hero],
-      vault: [
-        { id: "equip-sword", slot: "PrimaryWeapon", weaponType: "sword", stats: {} },
-        { id: "equip-bow", slot: "PrimaryWeapon", weaponType: "bow", stats: {} },
-      ],
+      vault: [sword, bow],
     };
 
     expect(equipItem(state, 0, "equip-sword")).toBe(true);

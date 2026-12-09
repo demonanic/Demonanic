@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { gameApi } from "../api";
+
 import { createNewState, produce, advanceGuildManufacturing, setClasslessSquad } from "../game/logic";
-import { advanceLibraryResearch, ensureMageSpellData, ensureResearchMageBenched } from "../game/libraryResearch";
+import { advanceLibraryResearch, ensureMageSpellData, ensureResearchMageBenched, spellHeroId } from "../game/libraryResearch";
+
 import { emptyEquipmentState } from "../game/equipment";
-import { normalizePerks } from "../game/perks";
-import { heroDerived } from "../game/logic";
+import { MAGE_SPELLS, normalizePerks, perkEffects } from "../game/perks";
 import * as C from "../game/config";
-import { ensureHeroIdentityColor, normalizeClasslessHero } from "../game/heroModel";
+import { createHeroModel, ensureHeroIdentityColor, normalizeClasslessHero } from "../game/heroModel";
+import { aggregateEquipmentStats } from "../game/equipment";
 
 const GameCtx = createContext(null);
 export const useGame = () => useContext(GameCtx);
@@ -111,9 +113,10 @@ export function normalizeState(s) {
   if (!Array.isArray(s.academyTraining)) s.academyTraining = [];
   // Discard legacy enrollments that point at active/bench heroes. Only heroes
   // explicitly moved into academyHeroes may occupy a training seat.
-  const heroId = (hero) => hero?.identity?.id || hero?.id;
-  const academyIds = new Set(s.academyHeroes.map(heroId).filter(Boolean));
-  s.academyTraining = s.academyTraining.filter((t) => t && (academyIds.has(t.heroId) || (t.paused && s.bench.some((h) => heroId(h) === t.heroId))));
+
+  const academyIds = new Set(s.academyHeroes.map((h) => spellHeroId(h)).filter(Boolean));
+  s.academyTraining = s.academyTraining.filter((t) => t && (academyIds.has(t.heroId) || (t.paused && s.bench.some((h) => spellHeroId(h) === t.heroId))));
+
   // First-pass persistent castle-building state. Defaults preserve old profiles.
   if (!s.buildings || typeof s.buildings !== "object") s.buildings = {};
   const buildingDefaults = {
@@ -146,25 +149,61 @@ export function normalizeState(s) {
     const maxHp = Math.max(0, Math.min(C.BARRICADE.maxHp, Number(prior.maxHp) || 0));
     return { ...prior, maxHp, hp: Math.max(0, Math.min(maxHp, Number(prior.hp) || 0)) };
   });
-  for (const roster of [s.heroes, s.bench]) {
+  const migrateLegacyHero = (legacy) => {
+    if (!legacy || typeof legacy !== "object") return legacy;
+    const old = JSON.parse(JSON.stringify(legacy));
+    const classAliases = { warrior: "knight", rogue: "rouge", ranger: "archer" };
+    const legacyClassKey = old.cls || old.class || old.key;
+    if (!legacyClassKey) return legacy;
+    const classKey = classAliases[String(legacyClassKey).toLowerCase()] || String(legacyClassKey).toLowerCase();
+    const cls = C.HERO_CLASSES[classKey] || { name: "Hero", baseHp: 300, attackRate: 1.05, attackRange: 220 };
+    const stats = { attack: 10, defense: 10, agility: 10, intelligence: 10, endurance: 0, ...(old.stats || {}) };
+    const level = Math.max(1, Math.floor(Number(old.level) || 1));
+    const equipment = old.equipment && typeof old.equipment === "object" ? old.equipment : {};
+    const gear = aggregateEquipmentStats(equipment);
+    const preservedPerks = normalizePerks(classKey, old.perks);
+    const oldPerkHpMultiplier = 1 + perkEffects({ perks: preservedPerks }).maxHpPct;
+    const calculatedLegacyMaxHp = (cls.baseHp + (level - 1) * 28 + (stats.defense + gear.defense) * 3 + gear.maxHP) * oldPerkHpMultiplier;
+    const oldMaxHp = Math.max(1, Number(old.maxHp) || calculatedLegacyMaxHp);
+    const baseMaxHp = Math.max(1, oldMaxHp / oldPerkHpMultiplier - gear.maxHP);
+    const oldAttack = stats.attack + (classKey === "archer" ? level * 2 : level) + gear.attack;
+    const newHero = createHeroModel({ id: String(old.id || old.identity?.id || `legacy-${old.cls}-${level}`),
+      name: old.name || old.identity?.name || cls.name, identityColor: old.appearance?.identityColor });
+    newHero.legacyClassRecord = old.legacyClassRecord || old;
+    newHero.id = String(old.id || newHero.identity.id);
+    newHero.identity = { ...newHero.identity, ...(old.identity || {}), id: String(old.id || old.identity?.id || newHero.identity.id), name: old.name || old.identity?.name || newHero.identity.name };
+    newHero.appearance = { ...newHero.appearance, ...(old.appearance || {}) };
+    newHero.combat = { ...newHero.combat, hp: Math.max(0, Number(old.hp) || 0), maxHp: baseMaxHp,
+      stats: { ...stats }, basicAttack: { ...newHero.combat.basicAttack, damage: Math.max(0.01, oldAttack - (stats.attack - 10) - gear.attack),
+        intervalSeconds: Math.max(0.01, Number(cls.attackRate) || 1.05), range: Math.max(0, Number(cls.attackRange) || 220),
+        rangeMode: Number(cls.attackRange) <= 100 ? "melee" : "midline" } };
+    newHero.progression = { ...newHero.progression, level, xp: Math.max(0, Number(old.xp) || 0),
+      ap: Math.max(0, Math.floor(Number(old.ap) || 0)), sp: Math.max(0, Math.floor(Number(old.sp) || 0)) };
+    for (const key of ["perks", "equipment", "abilityCooldowns", "spellbook", "equippedSpells", "primaryAffinity", "secondaryAffinity", "mana", "maxMana", "quickSlots", "manualTarget", "manual", "shield", "academyTrainingCounts"]) {
+      if (old[key] !== undefined) newHero[key] = old[key];
+    }
+    if (classKey === "mage" && !Array.isArray(old.spellbook)) {
+      // Preserve the four spells the legacy Mage model had at battle start.
+      newHero.spellbook = MAGE_SPELLS.map((spell) => ({ ...spell, source: "legacy-starting-loadout" }));
+      newHero.equippedSpells = newHero.spellbook.map((spell) => spell.id);
+    }
+    newHero.perks = preservedPerks;
+    return newHero;
+  };
+  for (const roster of [s.heroes, s.bench, s.academyHeroes]) {
     if (!Array.isArray(roster)) continue;
     roster.forEach((h, index) => {
+      if (h && (h.cls || h.class || h.key)) roster[index] = migrateLegacyHero(h);
+      h = roster[index];
       if (h && !h.cls && (h.combat || h.identity)) roster[index] = normalizeClasslessHero(h);
+      if (roster[index]) ensureMageSpellData(roster[index]);
     });
   }
   if (Array.isArray(s.heroes)) {
     s.heroes.forEach((h) => {
-      if (h && !h.cls && (h.combat || h.identity)) return;
-      if (h && !h.id) h.id = `${h.cls || h.key}-${Math.random().toString(36).slice(2)}`;
-      if (h) {
-        h.perks = normalizePerks(h.cls, h.perks);
-        ensureMageSpellData(h);
-        if (!h.abilityCooldowns || typeof h.abilityCooldowns !== "object") h.abilityCooldowns = {};
-        h.maxHp = heroDerived(h).maxHp;
-        h.maxMana = Math.max(1, Number(h.maxMana) || (100 + (Number(h.stats?.intelligence) || 10) * 5));
-        h.mana = Math.max(0, Math.min(h.maxMana, Number.isFinite(Number(h.mana)) ? Number(h.mana) : h.maxMana));
-        if (h.hp > 0) h.hp = Math.min(h.hp, h.maxHp);
-      }
+      if (!h) return;
+      h.perks = normalizePerks(null, h.perks);
+      if (!h.abilityCooldowns || typeof h.abilityCooldowns !== "object") h.abilityCooldowns = {};
     });
   }
   // Add the visual-only identity color to old class and classless saves once.
@@ -175,19 +214,26 @@ export function normalizeState(s) {
       if (hero && typeof hero === "object") roster[index] = ensureHeroIdentityColor(hero);
     });
   }
-  if (Array.isArray(s.bench)) s.bench.forEach((h) => { if (h?.cls) ensureMageSpellData(h); });
-  const firstMage = [...(s.heroes || []), ...(s.bench || [])].find((h) => h?.cls === "mage");
-  if (firstMage) (s.libraryBlueprints || []).forEach((blueprint) => { if (blueprint && !blueprint.mageId) { blueprint.mageId = firstMage.id; blueprint.mageName = firstMage.name; } });
-  // Migrate older global Library orders to one stable mage without discarding progress.
+  // Spell affinity and personal books now normalize for every hero, including classless and legacy heroes.
+  for (const roster of [s.heroes, s.bench, s.academyHeroes]) {
+    if (Array.isArray(roster)) roster.forEach((hero) => ensureMageSpellData(hero));
+  }
+  const spellRoster = [...(s.heroes || []), ...(s.bench || [])];
+  const firstHero = spellRoster[0];
+  if (firstHero) (s.libraryBlueprints || []).forEach((blueprint) => { if (blueprint && !blueprint.mageId) { blueprint.mageId = spellHeroId(firstHero); blueprint.mageName = firstHero.identity?.name || firstHero.name || "Hero"; blueprint.heroName = blueprint.mageName; } });
+  // Migrate older global Library orders to one stable hero without discarding progress.
   if (s.libraryResearch) {
     const blueprint = (s.libraryBlueprints || []).find((item) => item.id === s.libraryResearch.blueprintId);
-    const mage = [...(s.heroes || []), ...(s.bench || [])].find((h) => h?.cls === "mage" && (h.id === s.libraryResearch.mageId || h.id === blueprint?.mageId)) ||
-      [...(s.heroes || []), ...(s.bench || [])].find((h) => h?.cls === "mage");
-    if (mage) {
-      s.libraryResearch.mageId = mage.id;
-      if (blueprint) { blueprint.mageId = mage.id; blueprint.mageName = mage.name; }
+    const hero = spellRoster.find((item) => spellHeroId(item) === s.libraryResearch.mageId || spellHeroId(item) === blueprint?.mageId) || firstHero;
+    if (hero) {
+      s.libraryResearch.mageId = spellHeroId(hero);
+      if (blueprint) {
+        blueprint.mageId = spellHeroId(hero);
+        blueprint.mageName = hero.identity?.name || hero.name || "Hero";
+        blueprint.heroName = blueprint.mageName;
+      }
     } else {
-      // Do not lose an old research order if no mage exists in the saved roster.
+      // Do not lose an old research order if no candidate is in the available roster.
       s.libraryResearch.mageId = s.libraryResearch.mageId || null;
     }
     // Older saves may already have an active research order but still list its mage in the squad.

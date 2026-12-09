@@ -59,7 +59,7 @@ describe("TacticalMenu mobile controls", () => {
     act(() => mage.click());
     expect(mage.getAttribute("aria-pressed")).toBe("true");
     act(() => container.querySelector('[data-testid="tactical-category-spells"]').click());
-    expect(container.querySelector('[data-testid="tactical-menu"]').textContent).toContain("MAGE SPELLS");
+    expect(container.querySelector('[data-testid="tactical-menu"]').textContent).toContain("HERO SPELLS");
 
     act(() => container.querySelector('[data-testid="tactical-spell-fireball"]').click());
     expect(onCastSpell).toHaveBeenCalledWith(1, "fireball");
@@ -206,7 +206,7 @@ describe("TacticalMenu mobile controls", () => {
     expect(onBeginAbilityTarget).toHaveBeenCalledWith(0, abilityId);
     expect(target.hp).toBeCloseTo(hp - expectedDamage);
     expect(engine.heroes[0].abilityCooldowns[abilityId]).toBe(cooldown);
-    expect(engine.heroes[0].mana).toBe(0);
+    expect(engine.heroes[0].mana).toBeGreaterThan(0);
     random.mockRestore();
   });
 

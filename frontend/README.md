@@ -27,6 +27,13 @@ It correctly bundles React in production mode and optimizes the build for the be
 The build is minified and the filenames include the hashes.\
 Your app is ready to be deployed!
 
+For Android, run `npm run build:android` instead. This validates the Android
+backend configuration, builds the web app, and runs `cap sync android` so the
+installed Android project receives the latest web assets. Then build/install
+from `frontend/android` (for example, `./gradlew installDebug`). Running only
+`npm run build` updates `frontend/build` but does not copy those files into the
+Android project.
+
 See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
 
 ### `npm run eject`

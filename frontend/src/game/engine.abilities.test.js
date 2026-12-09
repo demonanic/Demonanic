@@ -1,4 +1,5 @@
 import { createNewState } from "./logic";
+import { createHeroModel } from "./heroModel";
 import { Engine } from "./engine";
 import { unlockedAbilities } from "./perks";
 import { combatVfxAssetId } from "./combatVfx";
@@ -64,6 +65,21 @@ describe("starter hero abilities", () => {
     expect(engine.useHeroAbility(0, abilityId)).toBe(false);
   });
 
+  test("classless heroes can unlock and execute a legacy skill path without class identity", () => {
+    const hero = createHeroModel({ id: "universal-skill-user" });
+    hero.progression.ap = 3;
+    hero.perks = ["mage_firestorm", "mage_overload"];
+    const sim = { ...createNewState(), heroes: [hero] };
+    const engine = new Engine({ getContext: () => null }, sim, { enemies: [], total: 1 });
+    const enemy = makeEnemy();
+    engine.active = [enemy];
+
+    expect(engine.getHeroAbilityStatus(0).find((ability) => ability.id === "mage_firestorm_ability").available).toBe(true);
+    expect(engine.useHeroAbility(0, "mage_firestorm_ability", enemy)).toBe(true);
+    expect(enemy.hp).toBeLessThan(2000);
+    expect(hero).not.toHaveProperty("cls");
+  });
+
   test("does not consume Shield Bash when no enemy is in range or the target is immune", () => {
     const { engine } = makeEngine(["knight"]);
     const abilityId = STARTER_ABILITIES.knight;
@@ -116,6 +132,23 @@ describe("starter hero abilities", () => {
     expect(enemy.hp).toBeLessThan(2000);
   });
 
+  test.each([0, 10, 30])("legacy Mage Intelligence %i uses the established spell formula exactly once in Engine", (intelligence) => {
+    const { sim, engine } = makeEngine(["mage"]);
+    sim.heroes[0].stats.intelligence = intelligence;
+    const runtime = new Engine({ getContext: () => null }, sim, { enemies: [], total: 0 });
+    const hero = runtime.heroes[0];
+    const enemy = makeEnemy({ x: hero.x + 80, y: hero.y });
+    runtime.active = [enemy];
+    const spell = runtime.getHeroSpellStatus(0).find((entry) => entry.id === "fireball");
+    const expected = Math.round(hero.d.attack * 2.25 * (1 + (hero.ref.level - 1) * 0.06 + intelligence * 0.012));
+    expect(spell.damage).toBe(expected);
+    const initialHp = enemy.hp;
+    expect(runtime.castMageSpell(0, "fireball", { enemy })).toBe(true);
+    expect(enemy.dmgBy.H0).toBe(expected);
+    expect(initialHp - enemy.hp).toBe(expected);
+    expect(runtime.getHeroSpellStatus(0).find((entry) => entry.id === "fireball").cooldown).toBeGreaterThan(0);
+  });
+
   test("Speed Rush increases movement by 1.5x for five seconds without changing attack tempo", () => {
     const { engine } = makeEngine(["rouge"]);
     const hero = engine.heroes[0];
@@ -162,4 +195,24 @@ describe("starter hero abilities", () => {
     engine.update(0.016);
     expect(onActionResolved).toHaveBeenCalledWith({ index: 0, result: "completed" });
   });
+});
+
+test("a classless hero can cast a researched and equipped spell through Engine combat", () => {
+  const sim = createNewState();
+  const hero = createHeroModel({ id: "spellcaster", name: "Cael Brightmere" });
+  const spell = { id: "classless_fire_lance", name: "Cinder Lance", element: "fire", effect: "intensity",
+    basePower: 1, strength: 1.1, baseMana: 12, manaCost: 12, researched: true };
+  hero.spellbook = [spell];
+  hero.equippedSpells = [spell.id];
+  sim.heroes = [hero];
+  const engine = new Engine({ getContext: () => null }, sim, { enemies: [], total: 0 });
+  const enemy = makeEnemy({ x: engine.heroes[0].x + 50, y: engine.heroes[0].y, hp: 1000, maxHp: 1000 });
+  engine.active = [enemy];
+  const target = engine.getMageSpellTargets(0, spell.id)[0];
+  const before = enemy.hp;
+
+  expect(engine.getHeroSpellStatus(0).map((item) => item.id)).toContain(spell.id);
+  expect(engine.heroes[0].maxMana).toBeGreaterThan(0);
+  expect(engine.castMageSpell(0, spell.id, target)).toBe(true);
+  expect(enemy.hp).toBeLessThan(before);
 });

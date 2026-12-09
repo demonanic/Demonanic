@@ -1,4 +1,4 @@
-import { createHero, createNewState, freeLife, healHero, recruitHero, recoverOverTime, reviveHero, setClasslessSquad } from "./logic";
+import { createHero, createNewState, freeLife, healHero, recruitHero, recoverOverTime, reviveHero, setClasslessSquad, setSquad } from "./logic";
 import { classlessRecruitCost, recruitCost } from "./config";
 
 describe("classless hero creation adapter", () => {
@@ -9,10 +9,29 @@ describe("classless hero creation adapter", () => {
     expect(hero.progression).toMatchObject({ level: 1, xp: 0, ap: 0, sp: 0, ownedNodeIds: [] });
   });
 
+  test("class-based setup requests and recruitment both yield the same classless model", () => {
+    const state = createNewState();
+    state.needsSquad = true;
+    setSquad(state, ["knight", "mage", "archer", "rouge"]);
+    expect(state.heroes.every((hero) => !hero.cls && hero.combat && hero.progression)).toBe(true);
+    expect(new Set(state.heroes.map((hero) => hero.identity.name)).size).toBe(4);
+    expect(setClasslessSquad(state)).toBe(false);
+    const fresh = createNewState();
+    setClasslessSquad(fresh);
+    fresh.gold = 10000;
+    expect(recruitHero(fresh, "mage")).toBe(true);
+    expect(fresh.heroes[1]).not.toHaveProperty("cls");
+    expect(fresh.heroes[1].progression.level).toBe(1);
+  });
+
   test("classless recruitment preserves profile economy and only charges after success", () => {
     const fresh = createNewState();
     setClasslessSquad(fresh);
-    expect(classlessRecruitCost(1)).toBe(1100);
+    expect(classlessRecruitCost(1)).toBe(525);
+    expect(classlessRecruitCost(2)).toBe(788);
+    expect(classlessRecruitCost(3)).toBe(1182);
+    expect(classlessRecruitCost(3, 450)).toBe(1013);
+    expect(classlessRecruitCost(4, 1100)).toBe(3713);
     expect(recruitCost(4)).toBe(550); // Legacy recruitment economy is unchanged.
     const freshBefore = JSON.stringify(fresh);
     expect(recruitHero(fresh)).toBe(false); // 500 starting gold cannot immediately buy a costly second hero.

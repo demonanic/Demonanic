@@ -27,7 +27,8 @@ export const HERO_ROSTER = Object.freeze({
   startingHeroes: 1,
   maximumOwned: 6,
   maximumSquad: 6,
-  recruitmentCostMultiplier: 2,
+  recruitmentCostMultiplier: 1.5,
+  firstRecruitCost: 525,
 });
 export const PRODUCTION = {
   goldPerWorkerMin: 8, stonePerWorkerMin: 3,
@@ -105,6 +106,13 @@ export const BOSS_AFFINITIES = {
     [DAMAGE_TYPES.ARCANE]: "resistant",
     [DAMAGE_TYPES.LIGHTNING]: "resistant",
     [DAMAGE_TYPES.FROST]: "resistant",
+    [DAMAGE_TYPES.DARK_SOUL]: "resistant",
+  },
+  abyssalMatriarch: {
+    ...NORMAL_AFFINITIES,
+    [DAMAGE_TYPES.ARCHER_RANGED]: "tolerant",
+    [DAMAGE_TYPES.ARCANE]: "susceptible",
+    [DAMAGE_TYPES.FIRE]: "susceptible",
     [DAMAGE_TYPES.DARK_SOUL]: "resistant",
   },
 };
@@ -256,10 +264,13 @@ export function recruitCost(ownedHeroes) {
   // Subtract a tiny epsilon so floating-point noise doesn't round exact prices up.
   return Math.ceil(550 * Math.pow(1.6, over - 1) - 1e-9);
 }
-export function classlessRecruitCost(ownedHeroes) {
+export function classlessRecruitCost(ownedHeroes, firstRecruitCost = HERO_ROSTER.firstRecruitCost) {
   // A fresh classless profile starts with one hero. Price its next recruit at
-  // twice the established fourth-hero cost, then retain the existing 1.6 curve.
-  return Math.ceil(HERO_ROSTER.recruitmentCostMultiplier * recruitCost(ownedHeroes + 3) - 1e-9);
+  // the selected opening price, then apply the configured growth multiplier.
+  // The optional anchor supports isolated balance experiments; production
+  // callers omit it and use the selected production opening price.
+  const recruitsAfterStarting = Math.max(0, Number(ownedHeroes) - HERO_ROSTER.startingHeroes);
+  return Math.ceil(Number(firstRecruitCost) * Math.pow(HERO_ROSTER.recruitmentCostMultiplier, recruitsAfterStarting) - 1e-9);
 }
 export const BASE_STATS = { attack: 10, defense: 10, agility: 10, intelligence: 10 };
 export const ATTACK_CONFIGS = {
@@ -335,8 +346,11 @@ export const ENEMIES = {
   ghost:    { key: "ghost", name: "Ghost", tier: "basic", hp: 40, speed: 34, damage: 6, color: "#00F3FF", floats: true, affinities: { [DAMAGE_TYPES.DARK_SOUL]: "tolerant" } },
   slime:    { key: "slime", name: "Slime", tier: "basic", hp: 55, speed: 22, damage: 8, color: "#39FF14", magicImmune: true, affinities: { [DAMAGE_TYPES.ARCANE]: "immune", [DAMAGE_TYPES.LIGHTNING]: "resistant", [DAMAGE_TYPES.DARK_SOUL]: "resistant" } },
   goblin:   { key: "goblin",   name: "Goblin",   tier: "basic",       hp: 45,  speed: 40, damage: 7,  color: "#FFE600" },
+  hellhound:{ key: "hellhound", name: "Cinder Hound", tier: "basic", hp: 38, speed: 56, damage: 9, color: "#FB7185", affinities: { [DAMAGE_TYPES.FIRE]: "resistant", [DAMAGE_TYPES.FROST]: "susceptible" } },
   skeleton: { key: "skeleton", name: "Skeleton", tier: "specialized", hp: 70,  speed: 30, damage: 12, color: "#FF3366" },
   orc:      { key: "orc", name: "Orc", tier: "specialized", hp: 120, speed: 24, damage: 18, color: "#FF6600", affinities: { [DAMAGE_TYPES.ARCHER_RANGED]: "tolerant", [DAMAGE_TYPES.FROST]: "susceptible" } },
+  ironbound:{ key: "ironbound", name: "Ironbound Guard", tier: "specialized", hp: 155, speed: 17, damage: 21, color: "#94A3B8", affinities: { [DAMAGE_TYPES.KNIGHT_MELEE]: "resistant", [DAMAGE_TYPES.ROUGE_MELEE]: "tolerant", [DAMAGE_TYPES.FIRE]: "susceptible", [DAMAGE_TYPES.LIGHTNING]: "susceptible" } },
+  stormWraith:{ key: "stormWraith", name: "Storm Wraith", tier: "specialized", hp: 92, speed: 32, damage: 15, color: "#60A5FA", floats: true, affinities: { [DAMAGE_TYPES.LIGHTNING]: "resistant", [DAMAGE_TYPES.DARK_SOUL]: "susceptible" } },
   reaper:   { key: "reaper", name: "Reaper", tier: "specialized", hp: 90, speed: 32, damage: 15, color: "#A855F7", floats: true, affinities: { [DAMAGE_TYPES.KNIGHT_MELEE]: "tolerant", [DAMAGE_TYPES.ARCHER_RANGED]: "tolerant", [DAMAGE_TYPES.DARK_SOUL]: "resistant" } },
   darkElf: { key: "darkElf", name: "Dark Elf", tier: "specialized", hp: 105, speed: 38, damage: 17, color: "#F43F5E", affinities: { [DAMAGE_TYPES.DARK_SOUL]: "susceptible", [DAMAGE_TYPES.ARCHER_RANGED]: "tolerant" } },
   warlock: { key: "warlock", name: "Warlock", tier: "specialized", hp: 115, speed: 20, damage: 13, color: "#C026D3", affinities: { [DAMAGE_TYPES.ARCANE]: "tolerant", [DAMAGE_TYPES.DARK_SOUL]: "resistant" } },
@@ -344,9 +358,42 @@ export const ENEMIES = {
   demon: { key: "demon", name: "Three-Headed Demon", tier: "boss", hp: 2800, speed: 20, damage: 55, color: "#FF0055", boss: true, attackFx: "napalm", attackRange: 420, splashRadius: 68, affinities: BOSS_AFFINITIES.threeHeadedDemon },
 imperialNecromancer: { key: "imperialNecromancer", name: "Imperial Necromancer", tier: "boss", hp: 3300, speed: 18, damage: 48, color: "#8B5CF6", boss: true, affinities: BOSS_AFFINITIES.imperialNecromancer },
 nuclearBehemoth: { key: "nuclearBehemoth", name: "Nuclear Behemoth", tier: "boss", hp: 3800, speed: 16, damage: 60, color: "#84CC16", boss: true, affinities: BOSS_AFFINITIES.nuclearBehemoth },
+abyssalMatriarch: { key: "abyssalMatriarch", name: "Abyssal Matriarch", tier: "boss", hp: 4100, speed: 18, damage: 52, color: "#E879F9", boss: true, attackRange: 380, affinities: BOSS_AFFINITIES.abyssalMatriarch },
 };
-export const BASIC_POOL = ["ghost", "slime", "goblin"];
-export const SPEC_POOL = ["skeleton", "orc", "reaper", "darkElf", "warlock"];
+export const BASIC_POOL = ["ghost", "slime", "goblin", "hellhound"];
+export const SPEC_POOL = ["skeleton", "orc", "ironbound", "stormWraith", "reaper", "darkElf", "warlock"];
+
+// Authored post-opening chapters change composition and objective cadence
+// without altering the established enemy-count or combat-stat curves.
+export const CAMPAIGN_CHAPTERS = Object.freeze([
+  Object.freeze({ from: 1, to: 5, title: "First Breach" }),
+  Object.freeze({ from: 6, to: 10, title: "March of the Warbands" }),
+  Object.freeze({ from: 11, to: 15, title: "Veil over the Keep" }),
+  Object.freeze({ from: 16, to: 20, title: "Abyssal Siege" }),
+]);
+
+export const AUTHORED_WAVE_CONTENT = Object.freeze({
+  6: { basics: ["goblin", "hellhound"], specialists: ["orc", "ironbound", "lieutenant"], objectives: ["squad", "castle", "towers"] },
+  7: { basics: ["ghost", "slime"], specialists: ["stormWraith", "reaper", "warlock"], objectives: ["towers", "squad", "resources"] },
+  8: { basics: ["hellhound", "goblin"], specialists: ["ironbound", "orc", "darkElf"], objectives: ["castle", "resources", "squad"] },
+  9: { basics: ["ghost", "hellhound"], specialists: ["stormWraith", "lieutenant", "reaper"], objectives: ["resources", "towers", "castle"] },
+  10: { basics: ["slime", "goblin"], specialists: ["ironbound", "warlock", "darkElf"], objectives: ["squad", "castle", "towers"] },
+  11: { basics: ["ghost", "slime"], specialists: ["stormWraith", "reaper", "warlock"], objectives: ["towers", "resources", "squad"] },
+  12: { basics: ["hellhound", "goblin"], specialists: ["darkElf", "ironbound", "orc"], objectives: ["castle", "squad", "resources"] },
+  13: { basics: ["ghost", "hellhound"], specialists: ["stormWraith", "warlock", "lieutenant"], objectives: ["resources", "towers", "castle"] },
+  14: { basics: ["slime", "goblin"], specialists: ["reaper", "ironbound", "darkElf"], objectives: ["squad", "towers", "resources"] },
+  15: { basics: ["ghost", "hellhound"], specialists: ["stormWraith", "orc", "warlock"], objectives: ["castle", "resources", "squad"] },
+  16: { basics: ["hellhound", "goblin"], specialists: ["ironbound", "darkElf", "orc"], objectives: ["towers", "castle", "squad"] },
+  17: { basics: ["ghost", "slime"], specialists: ["stormWraith", "reaper", "lieutenant"], objectives: ["resources", "squad", "towers"] },
+  18: { basics: ["hellhound", "ghost"], specialists: ["warlock", "ironbound", "darkElf"], objectives: ["castle", "towers", "resources"] },
+  19: { basics: ["slime", "goblin"], specialists: ["stormWraith", "orc", "reaper"], objectives: ["squad", "resources", "castle"] },
+  20: { basics: ["hellhound", "ghost"], specialists: ["ironbound", "warlock", "lieutenant"], objectives: ["towers", "squad", "castle"] },
+});
+
+export function campaignChapterForWave(wave) {
+  return CAMPAIGN_CHAPTERS.find((chapter) => wave >= chapter.from && wave <= chapter.to) ||
+    { from: 21, to: Infinity, title: "Endless March" };
+}
 
 // Real-world early-game calibration: use deliberate compositions for the
 // first three waves instead of relying on random specialist percentages.

@@ -49,7 +49,7 @@ export default function SquadSelect() {
           <div className="flex items-center gap-3 font-display text-lg font-bold text-cyan-100"><ClasslessHeroAvatar className="h-12 w-12 rounded border border-cyan-400/40 bg-black/30" label="New classless hero sprite" />Hero 1 · Classless Hero</div>
           <div className="mt-1 font-mono-g text-[10px] text-slate-400">300 HP · Shared Strike · Universal progression</div>
           <div className="mt-3 font-mono-g text-[10px] leading-relaxed text-slate-300">
-            Recruit up to {HERO_ROSTER.maximumOwned} heroes total. Classless recruitment costs are doubled; your first recruit costs {classlessRecruitCost(HERO_ROSTER.startingHeroes)} gold.
+            Recruit up to {HERO_ROSTER.maximumOwned} heroes total. Your first classless recruit costs {classlessRecruitCost(HERO_ROSTER.startingHeroes)} gold; later costs scale by {HERO_ROSTER.recruitmentCostMultiplier}×.
           </div>
         </div>
         <NeonButton color="cyan" className="w-full py-3.5 text-base" onClick={start} disabled={saving || recoveryAction === "reload" || recoveryAction === "login"} aria-busy={saving} data-testid="squad-classless-confirm">

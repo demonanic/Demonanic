@@ -70,7 +70,7 @@ export default function ClasslessPerkTree({ hero, onPurchase, onAllocate, onClos
         </p>
         <section className="mb-4 rounded border border-cyan-400/20 p-3" aria-label="Allocate stat points">
           <div className="mb-2 font-mono-g text-[10px] text-cyan-100">STAT POINTS · {hero.progression.sp} SP</div>
-          <p className="mb-2 font-mono-g text-[9px] text-slate-400">Attack, Defense, and Agility feed current combat stats. Intelligence is saved; classless spell scaling is not connected yet.</p>
+          <p className="mb-2 font-mono-g text-[9px] text-slate-400">Attack, Defense, and Agility affect combat. Endurance increases wave-clear recovery by 0.5 percentage points per point, up to 10 points; Intelligence is saved, while classless spell scaling is not connected yet.</p>
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(hero.combat.stats).map(([stat, value]) => (
               <button key={stat} type="button" disabled={hero.progression.sp <= 0}

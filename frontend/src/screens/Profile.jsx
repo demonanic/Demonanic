@@ -3,7 +3,7 @@ import { useGame } from "@/context/GameProvider";
 import { NeonButton, SectionTitle, TopResourceHUD } from "@/components/ui-kit";
 import { castlePower, slotCap, deployedTowers } from "@/game/logic";
 import { Home as HomeIcon, User } from "lucide-react";
-import * as C from "@/game/config";
+import ClasslessHeroAvatar from "@/components/ClasslessHeroAvatar";
 
 export default function Profile() {
   const { user, logout } = useAuth();
@@ -40,15 +40,17 @@ export default function Profile() {
           <SectionTitle color="cyan">Castle Squad</SectionTitle>
           <div className="grid gap-2 mt-2" data-testid="profile-squad">
             {state.heroes.map((h, i) => {
-              const cls = C.HERO_CLASSES[h.cls];
+              const name = h.identity?.name || h.name || "Hero";
+              const level = h.progression?.level || h.level || 1;
+              const stats = h.combat?.stats || h.stats || {};
               return (
-                <div key={i} className="glass-card rounded-lg p-2.5 flex items-center gap-3" style={{ borderLeft: `3px solid ${cls.color}` }}>
-                  <div className="w-8 h-9 rounded" style={{ background: cls.color, boxShadow: `0 0 10px ${cls.color}` }} />
+                <div key={i} className="glass-card rounded-lg p-2.5 flex items-center gap-3 border-l-[3px] border-cyan-400/60">
+                  <ClasslessHeroAvatar identityColor={h.appearance?.identityColor} className="w-8 h-9 rounded" label={`${name} hero`} />
                   <div className="flex-1">
-                    <div className="font-mono-g text-xs font-bold" style={{ color: cls.color }}>{cls.name} <span className="text-slate-500">L{h.level}</span></div>
-                    <div className="font-mono-g text-[10px] text-slate-400">{h.attackConfig} · ATK{h.stats.attack} DEF{h.stats.defense} AGL{h.stats.agility} INT{h.stats.intelligence}</div>
+                    <div className="font-mono-g text-xs font-bold text-cyan-200">{name} <span className="text-slate-500">L{level}</span></div>
+                    <div className="font-mono-g text-[10px] text-slate-400">ATK{stats.attack} DEF{stats.defense} AGL{stats.agility} INT{stats.intelligence} END{stats.endurance || 0}</div>
                   </div>
-                  <div className="font-mono-g text-[10px] text-slate-500">{h.perks.length} perks</div>
+                  <div className="font-mono-g text-[10px] text-slate-500">{(h.perks || []).length} skills</div>
                 </div>
               );
             })}

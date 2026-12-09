@@ -10,7 +10,9 @@ import DebugPanel from "../components/DebugPanel";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import { Home as HomeIcon, Swords, Terminal, ArrowRightLeft, Heart, Skull, Backpack } from "lucide-react";
 import * as C from "../game/config";
+import { classlessMaxHp } from "../game/classlessCombatEffects";
 import { isRewardedAdConfirmed } from "../game/rewards";
+import { heroIsBusy, spellHeroId } from "../game/libraryResearch";
 import { gameApi } from "../api";
 import {
   castlePower, slotCap, canAfford, buildTower, dismantleTower, repairTower, upgradeTower, chooseTowerSpecialization, resupplyTower, repositionTower,
@@ -77,14 +79,18 @@ export default function Preparation() {
       mutate((s) => {
         const h = list === "squad" ? s.heroes[idx] : s.bench[idx];
         const classless = !!h && !h.cls && !!h.combat;
-        if (!h || (classless ? h.combat.hp : h.hp) > 0) {
+
+        const hp = classless ? h.combat.hp : h?.hp;
+        if (!h || hp > 0) {
           toast.error("Hero is no longer defeated");
           return;
         }
-        const maxHp = heroDerived(h).maxHp;
-        if (classless) h.combat.hp = Math.max(1, Math.round(maxHp * 0.75));
+        const maxHp = classless ? classlessMaxHp(h) : heroDerived(h).maxHp;
+        const revivedHp = Math.max(1, Math.round(maxHp * 0.75));
+        if (classless) h.combat.hp = revivedHp;
         else {
-          h.hp = Math.max(1, Math.round(maxHp * 0.75));
+          h.hp = revivedHp;
+
           h.maxHp = maxHp;
         }
         toast.success("Reward granted — hero revived at 75% HP");
@@ -194,14 +200,14 @@ export default function Preparation() {
                   <SectionTitle color="yellow">Bench · Swap into Squad</SectionTitle>
                   <div className="grid gap-2 mt-2">
                     {state.bench.map((h, bi) => {
-                      if (!h.cls && h.combat) return <div key={h.identity?.id || bi} className="flex items-center gap-2 p-2 rounded-lg bg-black/30 border-l-[3px] border-cyan-400/40" data-testid={`bench-hero-${bi}`}><ClasslessHeroAvatar identityColor={h.appearance?.identityColor} className="h-9 w-9 rounded border border-cyan-400/30 bg-black/30" label={`${h.identity?.name || "Hero"} classless sprite`} /><span className="font-mono-g text-xs flex-1 text-cyan-200">{h.identity?.name || "Hero"} · Classless · L{h.progression?.level || 1} · Appearance: {h.appearance?.id || "Unselected"}</span></div>;
+                      if (!h.cls && h.combat) return <div key={h.identity?.id || bi} className="flex items-center gap-2 p-2 rounded-lg bg-black/30 border-l-[3px] border-cyan-400/40" data-testid={`bench-hero-${bi}`}><ClasslessHeroAvatar identityColor={h.appearance?.identityColor} className="h-9 w-9 rounded border border-cyan-400/30 bg-black/30" label={`${h.identity?.name || "Hero"} classless sprite`} /><span className="font-mono-g text-xs flex-1 text-cyan-200">{h.identity?.name || "Hero"} · Classless · L{h.progression?.level || 1} · Appearance: {h.appearance?.id || "Unselected"}{heroIsBusy(state, spellHeroId(h)) ? " · BUSY IN LIBRARY" : ""}</span></div>;
                       const c = C.HERO_CLASSES[h.cls];
                       return (
                         <div key={h.id} className="flex items-center gap-2 p-2 rounded-lg bg-black/30" style={{ borderLeft: `3px solid ${c.color}` }} data-testid={`bench-hero-${bi}`}>
                           <button onClick={() => setOpenHero({ list: "bench", idx: bi })} className="w-9 h-9 rounded shrink-0 flex items-center justify-center" style={{ border: `1px solid ${c.color}55` }} data-testid={`bench-card-${bi}`}><HeroMiniSprite cls={h.cls} color={c.color} size="sm" dead={h.hp <= 0} /></button>
                           <span className="font-mono-g text-xs flex-1" style={{ color: c.color }}>{c.name} <span className="text-slate-500">L{h.level}</span></span>
                           <span className="font-mono-g text-[9px] text-slate-500 flex items-center gap-0.5"><ArrowRightLeft size={9} /></span>
-                          {[0, 1, 2, 3].map((si) => state.heroes[si] && (
+                          {heroIsBusy(state, spellHeroId(h)) ? <span className="font-mono-g text-[9px] text-fuchsia-200">BUSY IN LIBRARY</span> : [0, 1, 2, 3].map((si) => state.heroes[si] && (
                             <button key={si} onClick={() => act((s) => swapHero(s, bi, si), "Swapped")} data-testid={`bench-swap-${bi}-${si}`}
                               className="w-6 h-6 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 font-mono-g text-[10px]">S{si + 1}</button>
                           ))}
@@ -268,11 +274,18 @@ export default function Preparation() {
 
 function HeroRow({ h, onClick, onHeal, onRevive, onAdRevive, gold, testid }) {
   if (!h.cls && h.combat) {
-    const maxHp = heroDerived(h).maxHp;
+
+    const defeated = h.combat.hp <= 0;
+    const level = h.progression?.level || 1;
     return <div data-testid={testid} className="glass-card rounded-xl p-3 flex items-center gap-3 border-l-[3px] border-cyan-400/40">
-    <ClasslessHeroAvatar identityColor={h.appearance?.identityColor} className="h-12 w-12 rounded border border-cyan-400/30 bg-black/30 shrink-0" label={`${h.identity?.name || "Hero"} classless sprite`} />
-    <div className="min-w-0 flex-1"><div className="font-display font-bold text-cyan-200">{h.identity?.name || "Hero"} · Classless</div><div className="font-mono-g text-[10px] text-slate-400">L{h.progression?.level || 1} · {Math.round(h.combat.hp)}/{maxHp} HP · Appearance: {h.appearance?.id || "Unselected"}</div><StatBar frac={h.combat.hp / Math.max(1, maxHp)} color="#22D3EE" height={4} /></div>
-  </div>;
+      <ClasslessHeroAvatar identityColor={h.appearance?.identityColor} className="h-12 w-12 rounded border border-cyan-400/30 bg-black/30 shrink-0" label={`${h.identity?.name || "Hero"} classless sprite`} />
+      <div className="min-w-0 flex-1"><div className="font-display font-bold text-cyan-200">{h.identity?.name || "Hero"} · Classless {defeated && <span className="text-rose-400">· DEFEATED</span>}</div><div className="font-mono-g text-[10px] text-slate-400">L{level} · {Math.round(h.combat.hp)}/{classlessMaxHp(h)} HP · Appearance: {h.appearance?.id || "Unselected"}</div><StatBar frac={h.combat.hp / classlessMaxHp(h)} color={defeated ? "#FF0055" : "#22D3EE"} height={4} /></div>
+      {defeated && <div className="flex flex-col gap-1 shrink-0">
+        <NeonButton color="yellow" className="!px-2 !py-1 !text-[9px]" onClick={onRevive} data-testid={testid + "-revive"}>Revive {C.paidRevivalCost(level)}g</NeonButton>
+        <NeonButton color="magenta" className="!px-2 !py-1 !text-[9px]" onClick={onAdRevive} data-testid={testid + "-ad-revive"}><Skull size={10} className="mr-1" /> Ad Revive</NeonButton>
+      </div>}
+    </div>;
+
   }
   const d = heroDerived(h);
   const cls = C.HERO_CLASSES[h.cls];

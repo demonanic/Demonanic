@@ -21,7 +21,7 @@ describe("bounded classless combat adapter", () => {
     const { engine, hero } = makeEngine();
     expect(hero.ref.cls).toBeUndefined();
     expect(hero.d).toMatchObject({ maxHp: 300, attack: 16, range: 220, rangeMode: "midline", rate: 1.05, movementSpeed: 155, defense: 10, agility: 10, critChance: 0.05, critMult: 1.5, dodge: 0.05, damageType: null });
-    expect(hero.mana).toBe(0);
+    expect(hero.mana).toBe(90);
     expect(engine.getRangedTargetStatus(0)).toMatchObject({ heroName: "Aster", range: 220 });
   });
 
@@ -67,7 +67,7 @@ describe("bounded classless combat adapter", () => {
     const engine = new Engine({ getContext: () => null }, { ...createNewState(), heroes: [hero] }, { enemies: [], total: 1 });
 
     expect(engine.heroes[0].d).toMatchObject({ attack: 18, maxHp: 310, defense: 15, agility: 12, dodge: 0.06, critChance: 0.08, critMult: 1.55 });
-    expect(hero.combat.stats).toEqual({ attack: 10, defense: 10, agility: 10, intelligence: 10 });
+    expect(hero.combat.stats).toEqual({ attack: 10, defense: 10, agility: 10, intelligence: 10, endurance: 0 });
     const secondEngine = new Engine({ getContext: () => null }, { ...createNewState(), heroes: [hero] }, { enemies: [], total: 1 });
     expect(secondEngine.heroes[0].d.attack).toBe(18);
     expect(secondEngine.heroes[0].d.maxHp).toBe(310);
@@ -559,7 +559,7 @@ describe("bounded classless combat adapter", () => {
     expect(target.hp).toBe(200);
     expect(engine.heroes[0].abilityCooldowns.P3).toBeUndefined();
     expect(engine.heroes[0].ref.hp).toBe(300);
-    expect(engine.heroes[0].mana).toBe(0);
+    expect(engine.heroes[0].mana).toBe(90);
   });
 
   test("Smoke Bomb is self-targeted, blocks direct targeting, and expires on its timer", () => {
@@ -684,7 +684,7 @@ describe("bounded classless combat adapter", () => {
     expect(target.stunUntil).toBeUndefined();
     expect(target.slowUntil).toBeUndefined();
     expect(hero.ref.hp).toBe(hpBefore);
-    expect(hero.mana).toBe(0);
+    expect(hero.mana).toBe(90);
     expect(sim.gold).toBe(goldBefore);
     expect(engine.getHeroAbilityStatus(0)[0]).toMatchObject({ available: false, cooldown: 12 });
     expect(engine.useSharedStrike(0, target)).toBe(false);

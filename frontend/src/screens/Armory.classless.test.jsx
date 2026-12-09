@@ -33,7 +33,7 @@ describe("classless shared Armory", () => {
     expect(container.textContent).toContain("Vault Blade");
     const hero = mockState.heroes[0];
     expect(container.textContent).toContain("EMPTY");
-    const equipButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "EQUIP");
+    const equipButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent.startsWith("EQUIP TO"));
     act(() => equipButton.click());
     expect(hero.equipment.PrimaryWeapon.id).toBe("vault-blade");
     expect(mockState.vault).toHaveLength(0);

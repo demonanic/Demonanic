@@ -1,31 +1,26 @@
 // Pure game-state logic. No React, no rendering. Data-driven from config.js.
 import * as C from "./config";
-import { aggregateEquipmentStats, emptyEquipmentState, equipItem as equipStoredItem, unequipItem as unequipStoredItem } from "./equipment";
+import { aggregateEquipmentStats, emptyEquipmentState, equipItem as equipStoredItem, equipItemToHero as equipStoredItemToHero, unequipItem as unequipStoredItem, unequipItemFromHero as unequipStoredItemFromHero } from "./equipment";
 import { getPerk, getPerkTree, normalizePerks, canUnlockPerk, perkEffects } from "./perks";
-import { advanceLibraryResearch, ensureMageSpellData } from "./libraryResearch";
-import { createHeroModel, ensureHeroIdentityColor, randomNeonIdentityColor } from "./heroModel";
+import { advanceLibraryResearch, ensureMageSpellData, heroIsBusy, spellHeroId } from "./libraryResearch";
+import { createHeroModel, ensureHeroIdentityColor, randomNeonIdentityColor, generateHeroName, normalizeHeroName } from "./heroModel";
 import { classlessMaxHp } from "./classlessCombatEffects";
 
 let _heroSeq = 0;
 export function createHero(classKey) {
-  // No-argument creation is the classless model. Explicit class keys remain a
-  // compatibility path for the existing class-dependent screens and saves.
+  // Deprecated save/test adapter. New-game setup, the roster and recruitment
+  // never call this class-shaped constructor; they use the shared model below.
   if (classKey == null) return createHeroModel();
   const cls = C.HERO_CLASSES[classKey];
+  if (!cls) return createHeroModel();
   const stats = { ...C.BASE_STATS };
-  for (const k in cls.mods) stats[k] += cls.mods[k];
+  for (const key in cls.mods) stats[key] += cls.mods[key];
   const maxHp = heroMaxHp(cls, 1, stats);
-  const hero = {
-    id: `${classKey}-${Date.now().toString(36)}-${_heroSeq++}`,
-    key: classKey, name: cls.name, cls: classKey,
-    level: 1, xp: 0, sp: 0, ap: 0,
-    stats, perks: [], abilityCooldowns: {}, attackConfig: C.ATTACK_CONFIGS[classKey][0],
-    equipment: {},
-    appearance: { identityColor: randomNeonIdentityColor() },
-    quickSlots: [null, null, null],
-    hp: maxHp, maxHp,
-    maxMana: 100 + stats.intelligence * 5, mana: 100 + stats.intelligence * 5,
-  };
+  const hero = { id: `${classKey}-${Date.now().toString(36)}-${_heroSeq++}`, key: classKey,
+    name: cls.name, cls: classKey, level: 1, xp: 0, sp: 0, ap: 0, stats, perks: [],
+    abilityCooldowns: {}, attackConfig: C.ATTACK_CONFIGS[classKey][0], equipment: {},
+    appearance: { identityColor: randomNeonIdentityColor() }, quickSlots: [null, null, null],
+    hp: maxHp, maxHp, maxMana: 100 + stats.intelligence * 5, mana: 100 + stats.intelligence * 5 };
   ensureMageSpellData(hero);
   return ensureHeroIdentityColor(hero);
 }
@@ -159,7 +154,9 @@ export function towerDerived(tower) {
 }
 
 export function createNewState(squadClasses) {
-  const heroes = squadClasses ? squadClasses.map(createHero) : [];
+  // The optional class argument is retained for legacy test/save fixtures only.
+  // New profiles start empty and the playable onboarding path uses setClasslessSquad.
+  const heroes = Array.isArray(squadClasses) ? squadClasses.map(createHero) : [];
   const barricades = Array.from({ length: C.BARRICADE.positions }, () => ({ hp: 0, maxHp: 0 }));
   const castleMaxHp = C.castleMaxHp(0);
   return {
@@ -184,9 +181,12 @@ export function createNewState(squadClasses) {
   };
 }
 
-// Legacy profile compatibility: callers can still explicitly build class squads.
+// Compatibility entry point; old class selections now create the shared classless model.
 export function setSquad(state, classKeys) {
-  state.heroes = classKeys.map(createHero);
+  state.heroes = [];
+  for (let index = 0; index < (Array.isArray(classKeys) ? classKeys.length : 0); index += 1) {
+    state.heroes.push(createHeroModel({ name: generateHeroName(state.heroes.map((hero) => hero.identity.name)) }));
+  }
   state.bench = state.bench || [];
   state.needsSquad = false;
   emptyEquipmentState(state);
@@ -195,7 +195,10 @@ export function setSquad(state, classKeys) {
 // Fresh profiles begin with one shared-model hero and no permanent class.
 export function setClasslessSquad(state) {
   if (!state || !state.needsSquad || !Array.isArray(state.heroes) || state.heroes.length) return false;
-  const heroes = Array.from({ length: C.HERO_ROSTER.startingHeroes }, (_, index) => createHeroModel({ name: `Hero ${index + 1}` }));
+  const heroes = [];
+  for (let index = 0; index < C.HERO_ROSTER.startingHeroes; index++) {
+    heroes.push(createHeroModel({ name: generateHeroName(heroes.map((hero) => hero.identity.name)) }));
+  }
   state.heroes = heroes;
   if (!Array.isArray(state.bench)) state.bench = [];
   state.needsSquad = false;
@@ -207,17 +210,15 @@ export function ownedHeroCount(state) {
   return (state?.heroes?.length || 0) + (state?.bench?.length || 0) + (state?.academyHeroes?.length || 0);
 }
 
-// Recruit a hero (Gold). Classless profiles recruit shared-model heroes;
-// legacy profiles retain their explicit class-based recruitment path.
+// Recruit any hero into the shared classless progression model.
 export function recruitHero(state, classKey) {
   if (!state || state.needsSquad || !Array.isArray(state.heroes)) return false;
   const owned = ownedHeroCount(state);
   if (owned >= C.HERO_ROSTER.maximumOwned) return false;
   const roster = [...state.heroes, ...(Array.isArray(state.bench) ? state.bench : []), ...(Array.isArray(state.academyHeroes) ? state.academyHeroes : [])];
-  const classlessProfile = roster.some((hero) => !hero.cls && hero.combat);
-  const cost = classlessProfile ? C.classlessRecruitCost(owned) : C.recruitCost(owned);
+  const cost = C.classlessRecruitCost(owned);
   if (state.gold < cost) return false;
-  const h = classlessProfile ? createHero() : createHero(classKey);
+  const h = createHeroModel({ name: generateHeroName(roster.map((hero) => hero.identity?.name || hero.name)) });
   state.gold -= cost;
   if (state.heroes.length < C.HERO_ROSTER.maximumSquad) state.heroes.push(h);
   else { state.bench = state.bench || []; state.bench.push(h); }
@@ -229,6 +230,7 @@ export function swapHero(state, benchIndex, squadIndex) {
   if (!state.bench || !state.bench[benchIndex]) return false;
   if (squadIndex < 0 || squadIndex >= state.heroes.length) return false;
   const b = state.bench[benchIndex];
+  if (heroIsBusy(state, spellHeroId(b))) return false;
   state.bench[benchIndex] = state.heroes[squadIndex];
   state.heroes[squadIndex] = b;
   return true;
@@ -237,12 +239,15 @@ export function swapHero(state, benchIndex, squadIndex) {
 export function renameHero(state, list, idx, name) {
   const arr = list === "bench" ? state.bench : state.heroes;
   if (!arr || !arr[idx]) return false;
-  const clean = (name || "").trim().slice(0, 18);
-  arr[idx].name = clean || C.HERO_CLASSES[arr[idx].cls].name;
+  const clean = normalizeHeroName(name);
+  if (!clean) return false;
+  if (!arr[idx].cls && arr[idx].combat) arr[idx].identity = { ...(arr[idx].identity || {}), name: clean };
+  else arr[idx].name = clean;
   return true;
 }
 export function retireHero(state, benchIdx) {
   if (!state.bench || !state.bench[benchIdx]) return false;
+  if (heroIsBusy(state, spellHeroId(state.bench[benchIdx]))) return false;
   state.bench.splice(benchIdx, 1);
   return true;
 }
@@ -329,6 +334,49 @@ export function setGoldAllocation(state, percent) {
   state.goldTreasuryPercent = 100 - state.goldVaultPercent;
   return true;
 }
+// Preparation building actions shared by the kingdom UI and campaign tools.
+// Prices/effects match the existing castle-management controls exactly.
+export function upgradeBuilding(state, id) {
+  if (!state || typeof id !== "string") return false;
+  state.buildings = state.buildings || {};
+  const building = state.buildings[id] || { level: 1, hp: 1000, maxHp: 1000, unlocked: !["academy", "vault"].includes(id), activity: "Idle" };
+  if (["academy", "guild", "library", "vault"].includes(id) && !building.unlocked) return false;
+  const level = Math.max(1, Number(building.level) || 1);
+  const gold = Math.ceil(100 * Math.pow(1.5, level - 1));
+  const stone = Math.ceil(40 * Math.pow(1.5, level - 1));
+  if (state.gold < gold || state.stone < stone) return false;
+  state.gold -= gold;
+  state.stone -= stone;
+  const oldMaxAmmo = 18 + (level - 1) * 4;
+  const nextLevel = level + 1;
+  const nextMaxAmmo = 18 + (nextLevel - 1) * 4;
+  building.level = nextLevel;
+  building.turretMaxAmmo = nextMaxAmmo;
+  if (Number.isFinite(Number(building.turretAmmo))) {
+    const ammo = Math.max(0, Math.min(oldMaxAmmo, Number(building.turretAmmo)));
+    building.turretAmmo = Math.min(nextMaxAmmo, ammo + nextMaxAmmo - oldMaxAmmo);
+  } else building.turretAmmo = nextMaxAmmo;
+  building.maxHp = Math.round((building.maxHp || 1000) * 1.15);
+  building.hp = Math.min(building.maxHp, building.hp + Math.round(building.maxHp * 0.15));
+  building.activity = "Upgraded";
+  state.buildings[id] = building;
+  return true;
+}
+
+export function repairBuilding(state, id) {
+  const building = state?.buildings?.[id];
+  if (!building) return false;
+  const missing = Math.max(0, building.maxHp - building.hp);
+  const gold = Math.ceil(missing * 0.2);
+  const stone = Math.ceil(missing * 0.1);
+  if (!missing || state.gold < gold || state.stone < stone) return false;
+  state.gold -= gold;
+  state.stone -= stone;
+  building.hp = building.maxHp;
+  building.activity = "Repaired";
+  return true;
+}
+
 // Preview per-minute resource rates without mutating the current game state.
 export function productionRates(state) {
   const moraleMul = C.moraleMultiplier((Number(state.morale) || 0) / 100);
@@ -684,10 +732,11 @@ export function allocateSp(hero, stat) {
 }
 export function buyPerk(hero, perkId) {
   if (!hero) return false;
-  const perk = getPerk(hero.cls, perkId);
-  if (!perk || !canUnlockPerk(hero, hero.cls, perkId)) return false;
-  hero.perks = normalizePerks(hero.cls, hero.perks);
-  hero.ap -= perk.cost;
+  const perk = getPerk(null, perkId);
+  if (!perk || !canUnlockPerk(hero, null, perkId)) return false;
+  hero.perks = normalizePerks(null, hero.perks);
+  if (hero.progression && Number.isFinite(Number(hero.progression.ap))) hero.progression.ap -= perk.cost;
+  else hero.ap -= perk.cost;
   hero.perks.push(perk.id);
   hero.perks = [...new Set(hero.perks)];
   return true;
@@ -761,28 +810,32 @@ export function academySeats(state) {
   return 2 + Math.floor(Math.max(0, level - 1) / 3);
 }
 export function academyTrainingHours(state, hero, stat) {
-  const allowed = ["attack", "defense", "agility", "intelligence"];
+  const allowed = ["attack", "defense", "agility", "intelligence", "endurance"];
   if (!hero || !allowed.includes(stat)) return 6;
   const cp = castlePower(state);
   const cpScale = 1 + Math.max(0, cp - 20) * 0.002;
-  const prior = Number((hero.progression?.academyTrainingCounts || hero.academyTrainingCounts)?.[stat]) || 0;
-  const intelligence = Math.max(0, Number(hero.combat?.stats?.intelligence ?? hero.stats?.intelligence) || 0);
+
+  const prior = Number(hero.academyTrainingCounts?.[stat]) || 0;
+  const intelligence = Math.max(0, Number(hero.stats?.intelligence ?? hero.combat?.stats?.intelligence) || 0);
+
   const intScale = Math.max(0.5, 1 - 0.02 * Math.max(0, intelligence - 10));
   return 6 * cpScale * (prior + 1) * intScale;
 }
 export function enrollAcademyHero(state, heroId, stat, now = Date.now()) {
-  const allowed = ["attack", "defense", "agility", "intelligence"];
+  const allowed = ["attack", "defense", "agility", "intelligence", "endurance"];
   const academy = state.buildings?.academy;
   if (!academy || academy.unlocked === false || academy.hp <= 0 || !allowed.includes(stat)) return false;
   state.academyTraining = Array.isArray(state.academyTraining) ? state.academyTraining : [];
   state.academyHeroes = Array.isArray(state.academyHeroes) ? state.academyHeroes : [];
-  const storedHeroId = (hero) => hero?.identity?.id || hero?.id;
-  state.academyTraining = state.academyTraining.filter((t) => state.academyHeroes.some((h) => storedHeroId(h) === t.heroId) || (state.bench || []).some((h) => storedHeroId(h) === t.heroId && t.paused));
+
+  state.academyTraining = state.academyTraining.filter((t) => state.academyHeroes.some((h) => spellHeroId(h) === t.heroId) || (state.bench || []).some((h) => spellHeroId(h) === t.heroId && t.paused));
   const active = state.academyTraining.filter((t) => !t.paused);
   if (active.length >= academySeats(state)) return false;
-  const heroIndex = (state.bench || []).findIndex((h) => storedHeroId(h) === heroId);
+  const heroIndex = (state.bench || []).findIndex((h) => spellHeroId(h) === heroId);
+
   if (heroIndex < 0) return false; // Only reserve heroes may enroll.
   const hero = state.bench[heroIndex];
+  if (heroIsBusy(state, spellHeroId(hero))) return false; // A Library assignment cannot occupy two facilities.
   const existing = state.academyTraining.find((t) => t.heroId === heroId && t.paused);
   if (existing) {
     if (existing.stat !== stat) return false; // Resume the same course; progress and duration are locked.
@@ -791,7 +844,9 @@ export function enrollAcademyHero(state, heroId, stat, now = Date.now()) {
     existing.paused = false;
     existing.startedAt = now - (Number(existing.elapsedMs) || 0);
     existing.completesAt = now + Math.max(0, existing.durationMs - (Number(existing.elapsedMs) || 0));
-    academy.activity = `Resumed ${hero.identity?.name || hero.name} · ${stat}`;
+
+    academy.activity = `Resumed ${hero.identity?.name || hero.name || "Hero"} · ${stat}`;
+
     return true;
   }
   if (state.academyTraining.some((t) => t.heroId === heroId)) return false;
@@ -799,14 +854,17 @@ export function enrollAcademyHero(state, heroId, stat, now = Date.now()) {
   state.bench.splice(heroIndex, 1);
   state.academyHeroes.push(hero);
   state.academyTraining.push({ heroId, stat, startedAt: now, completesAt: now + hours * 3600000, durationMs: hours * 3600000, elapsedMs: 0, paused: false });
-  academy.activity = `Training ${hero.identity?.name || hero.name} · ${stat}`;
+
+  academy.activity = `Training ${hero.identity?.name || hero.name || "Hero"} · ${stat}`;
+
   return true;
 }
 export function recallAcademyHero(state, heroId, now = Date.now()) {
   state.academyHeroes = Array.isArray(state.academyHeroes) ? state.academyHeroes : [];
   state.academyTraining = Array.isArray(state.academyTraining) ? state.academyTraining : [];
-  const storedHeroId = (hero) => hero?.identity?.id || hero?.id;
-  const index = state.academyHeroes.findIndex((h) => storedHeroId(h) === heroId);
+
+  const index = state.academyHeroes.findIndex((h) => spellHeroId(h) === heroId);
+
   if (index < 0) return false;
   const hero = state.academyHeroes[index];
   const training = state.academyTraining.find((t) => t.heroId === heroId);
@@ -817,7 +875,9 @@ export function recallAcademyHero(state, heroId, now = Date.now()) {
   state.academyHeroes.splice(index, 1);
   state.bench = state.bench || [];
   state.bench.push(hero);
-  if (state.buildings?.academy) state.buildings.academy.activity = `Recalled ${hero.identity?.name || hero.name}`;
+
+  if (state.buildings?.academy) state.buildings.academy.activity = `Recalled ${hero.identity?.name || hero.name || "Hero"}`;
+
   return true;
 }
 export function advanceAcademyTraining(state, dtSeconds, now = Date.now()) {
@@ -830,20 +890,21 @@ export function advanceAcademyTraining(state, dtSeconds, now = Date.now()) {
   }
   const done = state.academyTraining.filter((t) => (t.elapsedMs || 0) >= (t.durationMs || Infinity));
   for (const training of done) {
-    const storedHeroId = (item) => item?.identity?.id || item?.id;
-    const hero = state.academyHeroes.find((h) => storedHeroId(h) === training.heroId);
-    if (hero && ["attack", "defense", "agility", "intelligence"].includes(training.stat)) {
-      if (!hero.cls && hero.combat) {
-        hero.combat.stats = hero.combat.stats || {};
-        hero.combat.stats[training.stat] = (Number(hero.combat.stats[training.stat]) || 0) + 1;
+
+    const hero = state.academyHeroes.find((h) => spellHeroId(h) === training.heroId);
+    if (hero && ["attack", "defense", "agility", "intelligence", "endurance"].includes(training.stat)) {
+      const stats = hero.combat?.stats || (hero.stats = hero.stats || {});
+      stats[training.stat] = (Number(stats[training.stat]) || 0) + 1;
+      if (hero.combat) {
         hero.progression = hero.progression || {};
         hero.progression.academyTrainingCounts = hero.progression.academyTrainingCounts || {};
         hero.progression.academyTrainingCounts[training.stat] = (Number(hero.progression.academyTrainingCounts[training.stat]) || 0) + 1;
       } else {
-        hero.stats = hero.stats || {};
-        hero.stats[training.stat] = (Number(hero.stats[training.stat]) || 0) + 1;
         hero.academyTrainingCounts = hero.academyTrainingCounts || {};
         hero.academyTrainingCounts[training.stat] = (Number(hero.academyTrainingCounts[training.stat]) || 0) + 1;
+      }
+      if (!hero.combat) {
+
         const oldMaxHp = Number(hero.maxHp) || heroDerived(hero).maxHp;
         const nextMaxHp = heroDerived(hero).maxHp;
         hero.maxHp = nextMaxHp;
@@ -851,12 +912,14 @@ export function advanceAcademyTraining(state, dtSeconds, now = Date.now()) {
       }
     }
     if (hero) {
-      const heroId = storedHeroId(hero);
-      state.academyHeroes = state.academyHeroes.filter((h) => storedHeroId(h) !== heroId);
+
+      const heroId = spellHeroId(hero);
+      state.academyHeroes = state.academyHeroes.filter((h) => spellHeroId(h) !== heroId);
       state.bench = state.bench || [];
       state.bench.push(hero);
     }
-    state.buildings.academy.activity = hero ? `Trained ${hero.identity?.name || hero.name} · ${training.stat}` : "Training completed";
+    state.buildings.academy.activity = hero ? `Trained ${hero.identity?.name || hero.name || "Hero"} · ${training.stat}` : "Training completed";
+
   }
   state.academyTraining = state.academyTraining.filter((t) => !done.includes(t));
 }
@@ -919,20 +982,25 @@ export function repairCastle(state) {
 }
 
 // ---- wave composition ----
-export function buildWave(state, seedRand = Math.random) {
+export function buildWave(state, seedRand = Math.random, simulationOverrides = null) {
   const cp = castlePower(state);
-  const count = state.wave <= 3
+  const tune = simulationOverrides && state.wave >= (simulationOverrides.fromWave ?? 1) ? simulationOverrides : null;
+  const round2Tuning = state.wave >= 4 && !simulationOverrides?.disableProductionTune;
+  const pressureHpScale = round2Tuning ? 0.9 : 1;
+  const pressureSpecialistScale = round2Tuning ? 0.5 : 1;
+  const authoredCount = state.wave <= 3
     ? C.earlyWaveEnemyCount(state.wave, cp)
     : Math.max(6, C.targetEnemyCount(state.wave, cp));
+  const count = Math.max(1, Math.round(authoredCount * (tune?.enemyCountMultiplier ?? 1)));
   const earlyScale = C.earlyWaveCombatScale(state.wave);
-  const hpS = C.enemyHpScale(state.wave, cp) * earlyScale;
-  const dmgS = C.enemyDmgScale(state.wave, cp) * earlyScale;
+  const hpS = C.enemyHpScale(state.wave, cp) * earlyScale * pressureHpScale * (tune?.enemyHpMultiplier ?? 1);
+  const dmgS = C.enemyDmgScale(state.wave, cp) * earlyScale * (tune?.enemyDamageMultiplier ?? 1);
   const groups = Math.min(5, Math.max(2, 2 + Math.floor(state.wave / 3)));
   const weights = C.GROUP_WEIGHTS.slice(0, groups);
   const wsum = weights.reduce((a, b) => a + b, 0);
   // Fresh-player opening: W1 is basic-only; specialists are introduced
   // gradually instead of arriving at full pressure immediately.
-  const specCap = state.wave === 1
+  const authoredSpecCap = state.wave === 1
     ? 0
     : state.wave === 2
       ? 0.10
@@ -941,18 +1009,24 @@ export function buildWave(state, seedRand = Math.random) {
         : state.wave <= 5
           ? 0.20
           : Math.min(0.5, 0.2 + cp * 0.01);
-  const objectives = ["castle", "towers", "resources", "castle", "squad"];
+  const specCap = Math.max(0, Math.min(1, authoredSpecCap * pressureSpecialistScale * (tune?.specialistMultiplier ?? 1)));
+  const authoredContent = C.AUTHORED_WAVE_CONTENT[state.wave] || null;
+  const objectives = authoredContent?.objectives || ["castle", "towers", "resources", "castle", "squad"];
+  const specialistPool = authoredContent?.specialists || C.SPEC_POOL;
+  const basicPool = authoredContent?.basics || C.BASIC_POOL;
 
   // Counter-aware specialists: keep the existing specialist introduction cap,
   // but bias the random pick toward enemies that challenge the player's current
   // defensive composition. This affects composition only, never enemy stats.
-  const specialistWeights = Object.fromEntries(C.SPEC_POOL.map((key) => [key, 1]));
-  const heroClasses = new Set((state.heroes || []).map((hero) => hero.cls || hero.class).filter(Boolean));
+  const specialistWeights = Object.fromEntries(specialistPool.map((key) => [key, 1]));
+  const spellFocusedHeroes = (state.heroes || []).filter((hero) =>
+    (hero.equippedSpells || []).length > 0 || (hero.spellbook || []).length > 0 ||
+    (hero.progression?.ownedNodeIds || []).some((id) => ["A1", "A2", "A2a", "A3", "A3a"].includes(id))).length;
   const towerCounts = (state.towers || []).reduce((counts, tower) => {
     if (tower?.type) counts[tower.type] = (counts[tower.type] || 0) + 1;
     return counts;
   }, {});
-  if (heroClasses.has("mage")) specialistWeights.warlock += 2;
+  if (spellFocusedHeroes > 0) specialistWeights.warlock += Math.min(2, spellFocusedHeroes);
   if ((towerCounts.wizard || 0) > 0) specialistWeights.warlock += 1;
   if ((towerCounts.archer || 0) + (towerCounts.ballista || 0) > 0) {
     specialistWeights.orc += 1;
@@ -976,7 +1050,7 @@ export function buildWave(state, seedRand = Math.random) {
     return entries[entries.length - 1][0];
   };
   const pickSpecialist = () => pickWeighted(specialistWeights);
-  const basicWeights = { ghost: 1, slime: 1, goblin: 1 };
+  const basicWeights = Object.fromEntries(basicPool.map((key) => [key, 1]));
   if ((towerCounts.wizard || 0) > 0) basicWeights.slime += 2;
   const pickBasic = () => pickWeighted(basicWeights);
 
@@ -1009,12 +1083,12 @@ export function buildWave(state, seedRand = Math.random) {
       enemies.push(makeEnemy(idCounter++, C.ENEMIES.lieutenant, hpS, dmgS, 0, "squad"));
   }
   if (bossWave) {
-    const bossCycle = ["demon", "imperialNecromancer", "nuclearBehemoth"];
+    const bossCycle = ["demon", "imperialNecromancer", "nuclearBehemoth", "abyssalMatriarch"];
     const bossKey = bossCycle[(Math.floor(state.wave / 5) - 1) % bossCycle.length];
-    enemies.push(makeEnemy(idCounter++, C.ENEMIES[bossKey], hpS, dmgS, 0, "castle"));
+    enemies.push(makeEnemy(idCounter++, C.ENEMIES[bossKey], hpS * (round2Tuning ? 0.9 : 1) * (tune?.bossHpMultiplier ?? 1), dmgS, 0, "castle"));
   }
 
-  return { enemies, total: enemies.length, groups, hasBoss: bossWave };
+  return { enemies, total: enemies.length, groups, hasBoss: bossWave, chapter: C.campaignChapterForWave(state.wave) };
 }
 
 function makeEnemy(id, base, hpS, dmgS, group, objective) {
@@ -1105,8 +1179,10 @@ export function completeWave(state, clearedWave = state.wave) {
 export function reconcileEquipmentHp(state, hero) {
   if (!hero) return;
   if (!hero.cls && hero.combat) {
-    const d = heroDerived(hero);
-    if (hero.combat.hp > 0) hero.combat.hp = Math.min(hero.combat.hp, d.maxHp);
+
+    const maxHp = classlessMaxHp(hero);
+    if (hero.combat.hp > 0) hero.combat.hp = Math.min(hero.combat.hp, maxHp);
+
     return;
   }
   const d = heroDerived(hero);
@@ -1118,7 +1194,8 @@ export function equipHeroItem(state, heroIndex, itemId, targetSlot = null) {
   const hero = state.heroes?.[heroIndex];
   if (!hero) return false;
   if (!equipStoredItem(state, heroIndex, itemId, targetSlot)) return false;
-  const afterMax = heroDerived(hero).maxHp;
+  const classless = !hero.cls && !!hero.combat;
+  const afterMax = classless ? classlessMaxHp(hero) : heroDerived(hero).maxHp;
 
   if (!hero.cls && hero.combat) {
     if (hero.combat.hp > 0) hero.combat.hp = Math.min(hero.combat.hp, afterMax);
@@ -1127,8 +1204,13 @@ export function equipHeroItem(state, heroIndex, itemId, targetSlot = null) {
 
   // Equipment changes modify the hero's maximum HP, but do not heal them.
   // Preserve current HP and only clamp it if the new maximum is lower.
-  if (hero.hp > 0) hero.hp = Math.min(hero.hp, afterMax);
-  hero.maxHp = afterMax;
+  if (classless) {
+    if (hero.combat.hp > 0) hero.combat.hp = Math.min(hero.combat.hp, afterMax);
+    // Keep combat.maxHp as the unequipped base. Gear is added by derivation.
+  } else {
+    if (hero.hp > 0) hero.hp = Math.min(hero.hp, afterMax);
+    hero.maxHp = afterMax;
+  }
   return true;
 }
 
@@ -1136,6 +1218,35 @@ export function unequipHeroItem(state, heroIndex, slot) {
   const hero = state.heroes?.[heroIndex];
   if (!hero) return false;
   if (!unequipStoredItem(state, heroIndex, slot)) return false;
-  reconcileEquipmentHp(state, hero);
+  if (!hero.cls && hero.combat) hero.combat.hp = hero.combat.hp > 0 ? Math.min(hero.combat.hp, classlessMaxHp(hero)) : hero.combat.hp;
+  else reconcileEquipmentHp(state, hero);
+  return true;
+}
+
+function findOwnedHero(state, heroId) {
+  if (typeof heroId !== "string" || !heroId) return null;
+  return [...(state?.heroes || []), ...(state?.bench || [])]
+    .find((hero) => (hero.identity?.id || hero.id) === heroId) || null;
+}
+
+export function equipHeroEquipment(state, heroId, itemId, targetSlot = null) {
+  const hero = findOwnedHero(state, heroId);
+  if (!hero || !equipStoredItemToHero(state, hero, itemId, targetSlot)) return false;
+  const classless = !hero.cls && !!hero.combat;
+  const afterMax = classless ? classlessMaxHp(hero) : heroDerived(hero).maxHp;
+  if (classless) {
+    if (hero.combat.hp > 0) hero.combat.hp = Math.min(hero.combat.hp, afterMax);
+  } else {
+    if (hero.hp > 0) hero.hp = Math.min(hero.hp, afterMax);
+    hero.maxHp = afterMax;
+  }
+  return true;
+}
+
+export function unequipHeroEquipment(state, heroId, slot) {
+  const hero = findOwnedHero(state, heroId);
+  if (!hero || !unequipStoredItemFromHero(state, hero, slot)) return false;
+  if (!hero.cls && hero.combat) hero.combat.hp = hero.combat.hp > 0 ? Math.min(hero.combat.hp, classlessMaxHp(hero)) : hero.combat.hp;
+  else reconcileEquipmentHp(state, hero);
   return true;
 }

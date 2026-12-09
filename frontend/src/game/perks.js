@@ -13,9 +13,9 @@ export const MAGE_SPELLS = [
 const TREE = {
   knight: {
     roots: [
-      { id: "knight_bulwark", name: "Bulwark", cost: 1, category: "STAT", desc: "+2 DEF. Improves the Knight's defensive foundation.", effect: { defense: 2 } },
-      { id: "knight_cleave", name: "Cleave", cost: 1, category: "ITEM", desc: "Melee attacks can strike a second nearby target.", effect: { cleave: 2 } },
-      { id: "knight_iron_wall", name: "Iron Wall", cost: 1, category: "STAT", desc: "+15% maximum HP.", effect: { maxHpPct: 0.15 } },
+      { id: "knight_bulwark", branch: "Warden", name: "Bulwark", cost: 1, category: "STAT", desc: "+2 DEF. Improves the Knight's defensive foundation.", effect: { defense: 2 } },
+      { id: "knight_cleave", branch: "Vanguard", name: "Cleave", cost: 1, category: "ITEM", desc: "Melee attacks can strike a second nearby target.", effect: { cleave: 2 } },
+      { id: "knight_iron_wall", branch: "Champion", name: "Iron Wall", cost: 1, category: "STAT", desc: "+15% maximum HP.", effect: { maxHpPct: 0.15 } },
     ],
     children: [
       { id: "knight_guardian", parent: "knight_bulwark", name: "Guardian Instinct", cost: 1, category: "ENEMY", desc: "Responds longer when an ally or castle is threatened.", effect: { reactionBonus: 2 } },
@@ -35,9 +35,9 @@ const TREE = {
   },
   rouge: {
     roots: [
-      { id: "rouge_flurry", name: "Flurry", cost: 1, category: "STAT", desc: "+10% attack speed.", effect: { attackRatePct: 0.10 } },
-      { id: "rouge_backstab", name: "Backstab", cost: 1, category: "ENEMY", desc: "+10% critical chance.", effect: { critChancePct: 0.10 } },
-      { id: "rouge_evasion", name: "Evasion", cost: 1, category: "STAT", desc: "+5% dodge chance.", effect: { dodgePct: 0.05 } },
+      { id: "rouge_flurry", branch: "Saboteur", name: "Flurry", cost: 1, category: "STAT", desc: "+10% attack speed.", effect: { attackRatePct: 0.10 } },
+      { id: "rouge_backstab", branch: "Assassin", name: "Backstab", cost: 1, category: "ENEMY", desc: "+10% critical chance.", effect: { critChancePct: 0.10 } },
+      { id: "rouge_evasion", branch: "Shadow", name: "Evasion", cost: 1, category: "STAT", desc: "+5% dodge chance.", effect: { dodgePct: 0.05 } },
     ],
     children: [
       { id: "rouge_speedstep", parent: "rouge_flurry", name: "Speed Step", cost: 1, category: "STAT", desc: "Movement speed +15%.", effect: { moveSpeedPct: 0.15 } },
@@ -58,9 +58,9 @@ const TREE = {
   },
   mage: {
     roots: [
-      { id: "mage_firestorm", name: "Firestorm", cost: 1, category: "ENEMY", desc: "Unlocks area-focused arcane damage.", effect: { aoe: true } },
-      { id: "mage_mend", name: "Mend", cost: 1, category: "STAT", desc: "Improves healing output by 20%.", effect: { healPct: 0.20 } },
-      { id: "mage_barrier", name: "Barrier", cost: 1, category: "ITEM", desc: "Support barriers gain +20% capacity.", effect: { barrierPct: 0.20 } },
+      { id: "mage_firestorm", branch: "Elementalist", name: "Firestorm", cost: 1, category: "ENEMY", desc: "Unlocks area-focused arcane damage.", effect: { aoe: true } },
+      { id: "mage_mend", branch: "Occultist", name: "Mend", cost: 1, category: "STAT", desc: "Improves healing output by 20%.", effect: { healPct: 0.20 } },
+      { id: "mage_barrier", branch: "Arcanist", name: "Barrier", cost: 1, category: "ITEM", desc: "Support barriers gain +20% capacity.", effect: { barrierPct: 0.20 } },
     ],
     children: [
       { id: "mage_overload", parent: "mage_firestorm", name: "Arcane Overload", cost: 2, category: "STAT", desc: "Ability damage +20%.", effect: { abilityDamagePct: 0.20 } },
@@ -81,9 +81,9 @@ const TREE = {
   },
   archer: {
     roots: [
-      { id: "archer_eagle_eye", name: "Eagle Eye", cost: 1, category: "STAT", desc: "+30 attack range.", effect: { range: 30 } },
-      { id: "archer_rapid_draw", name: "Rapid Draw", cost: 1, category: "ITEM", desc: "+10% attack speed.", effect: { attackRatePct: 0.10 } },
-      { id: "archer_focus_fire", name: "Focus Fire", cost: 1, category: "ENEMY", desc: "+20% damage against low-HP enemies.", effect: { lowHpDamagePct: 0.20 } },
+      { id: "archer_eagle_eye", branch: "Marksman", name: "Eagle Eye", cost: 1, category: "STAT", desc: "+30 attack range.", effect: { range: 30 } },
+      { id: "archer_rapid_draw", branch: "Ranger", name: "Rapid Draw", cost: 1, category: "ITEM", desc: "+10% attack speed.", effect: { attackRatePct: 0.10 } },
+      { id: "archer_focus_fire", branch: "Artillerist", name: "Focus Fire", cost: 1, category: "ENEMY", desc: "+20% damage against low-HP enemies.", effect: { lowHpDamagePct: 0.20 } },
     ],
     children: [
       { id: "archer_longshot", parent: "archer_eagle_eye", name: "Longshot", cost: 2, category: "ENEMY", desc: "Targets can be acquired from farther away.", effect: { range: 45 } },
@@ -127,7 +127,14 @@ const LEGACY = {
 };
 
 export function getPerkTree(cls) {
-  return TREE[cls] || { roots: [], children: [], abilities: [] };
+  if (cls && TREE[cls]) return TREE[cls];
+  // A null class is the universal classless tree. Legacy hero data is migrated
+  // before gameplay, but all historical skill paths remain available to every hero.
+  return Object.values(TREE).reduce((all, tree) => ({
+    roots: [...all.roots, ...tree.roots],
+    children: [...all.children, ...tree.children],
+    abilities: [...all.abilities, ...tree.abilities],
+  }), { roots: [], children: [], abilities: [] });
 }
 
 export function allPerks(cls) {
@@ -141,23 +148,24 @@ export function getPerk(cls, id) {
 
 export function normalizePerks(cls, perks) {
   const source = Array.isArray(perks) ? perks : [];
-  const mapped = source.map((p) => LEGACY[cls]?.[p] || p).filter(Boolean);
-  return [...new Set(mapped.filter((id) => !!getPerk(cls, id)))];
+  const mapped = source.map((p) => LEGACY[cls]?.[p] || Object.values(LEGACY).map((legacy) => legacy[p]).find(Boolean) || p).filter(Boolean);
+  return [...new Set(mapped.filter((id) => !!getPerk(null, id)))];
 }
 
 export function canUnlockPerk(hero, cls, id) {
-  const perk = getPerk(cls, id);
+  const perk = getPerk(null, id);
   if (!perk) return false;
-  const owned = normalizePerks(cls, hero?.perks);
+  const owned = normalizePerks(null, hero?.perks);
   if (owned.includes(id)) return false;
-  if (Number(hero?.ap || 0) < perk.cost) return false;
+  const points = hero?.progression && Number.isFinite(Number(hero.progression.ap)) ? hero.progression.ap : hero?.ap;
+  if (Number(points || 0) < perk.cost) return false;
   if (perk.parent && !owned.includes(perk.parent)) return false;
   return true;
 }
 
 export function unlockedAbilities(hero) {
-  const tree = getPerkTree(hero?.cls);
-  const owned = normalizePerks(hero?.cls, hero?.perks);
+  const tree = getPerkTree(null);
+  const owned = normalizePerks(null, hero?.perks);
   return tree.abilities.filter((a) => a.requires.every((id) => owned.includes(id)));
 }
 
@@ -176,8 +184,9 @@ export function perkEffects(hero) {
     aoe: false, burn: false, lifebloom: false, reactiveSupport: false,
     markedDamagePct: 0,
   };
-  for (const p of allPerks(hero?.cls)) {
-    if (!normalizePerks(hero?.cls, hero?.perks).includes(p.id)) continue;
+  const owned = normalizePerks(null, hero?.perks);
+  for (const p of allPerks(null)) {
+    if (!owned.includes(p.id)) continue;
     for (const [key, value] of Object.entries(p.effect || {})) {
       if (typeof effects[key] === "boolean" && typeof value === "boolean") {
         effects[key] ||= value;

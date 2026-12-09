@@ -369,10 +369,10 @@ export default function TacticalMenu({
             )}
 
             {category === "spells" && (
-              selected?.cls === "mage" && spellStatus.length ? (
+              spellStatus.length ? (
                 <>
                   <div className="mb-2 flex items-center justify-between font-mono-g text-[9px] text-violet-100">
-                    <span>MAGE SPELLS · LV {Math.max(1, selected.level || 1)}</span>
+                    <span>HERO SPELLS · LV {Math.max(1, selected.progression?.level || selected.level || 1)}</span>
                     <span>{Math.floor(spellStatus[0]?.mana || 0)}/{Math.floor(spellStatus[0]?.maxMana || 0)} MP</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -406,7 +406,7 @@ export default function TacticalMenu({
                     })}
                   </div>
                 </>
-              ) : <p className="font-mono-g text-[9px] text-slate-300">{selected ? "Spells are available to Mage heroes." : "Select a Mage in Squad to view spells."}</p>
+              ) : <p className="font-mono-g text-[9px] text-slate-300">{selected ? "No spells equipped. Research a spell in the Library, then equip it in the Armory." : "Select a hero in Squad to view spells."}</p>
             )}
           </div>
         </section>

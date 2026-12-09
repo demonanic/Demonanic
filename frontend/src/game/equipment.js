@@ -44,16 +44,7 @@ export const EQUIPMENT_SLOT_LABELS = {
   Necklace: "Necklace",
 };
 
-export const CLASS_SECONDARY_TYPE = {
-  knight: "Shield",
-  rouge: "SecondDagger",
-  mage: "Wand",
-  archer: "Arrows",
-};
-
-// Secondary identities are metadata only for now. Their identity modifiers
-// remain unresolved in the simulation/source specification and are NOT applied
-// here. The four identities are the locked class mapping from sim/equipment.js.
+// Secondary identities describe item variants only; every hero may equip each type.
 export const SECONDARY_TYPES = ["Shield", "SecondDagger", "Wand", "Arrows"];
 
 export const SECONDARY_TYPE_LABELS = {
@@ -146,6 +137,105 @@ export const EQUIPMENT_ECONOMY = {
   },
 };
 
+export const EQUIPMENT_TEMPERING = Object.freeze({
+  maxLevel: 2,
+  bonusPerLevel: 0.10,
+  // Derived from the existing rarity sell values: first temper is 2x sell
+  // value and 10% of sell value in Metal; the second costs 1.5x the first.
+  costs: Object.freeze({
+    E1: Object.freeze([{ gold: 60, metal: 3 }, { gold: 90, metal: 5 }]),
+    E2: Object.freeze([{ gold: 160, metal: 8 }, { gold: 240, metal: 12 }]),
+    E3: Object.freeze([{ gold: 500, metal: 25 }, { gold: 750, metal: 38 }]),
+    E4: Object.freeze([{ gold: 1400, metal: 70 }, { gold: 2100, metal: 105 }]),
+    E5: Object.freeze([{ gold: 4000, metal: 200 }, { gold: 6000, metal: 300 }]),
+  }),
+});
+
+export function equipmentTemperingLevel(item) {
+  const level = item?.temperingLevel;
+  if (level === undefined || level === null) return 0;
+  return Number.isInteger(level) && level >= 0 && level <= EQUIPMENT_TEMPERING.maxLevel ? level : null;
+}
+
+export function equipmentTemperingCost(item, targetLevel = null) {
+  const currentLevel = equipmentTemperingLevel(item);
+  const nextLevel = targetLevel === null ? (currentLevel === null ? null : currentLevel + 1) : targetLevel;
+  if (!item || currentLevel === null || !Number.isInteger(nextLevel) ||
+      nextLevel !== currentLevel + 1 || nextLevel > EQUIPMENT_TEMPERING.maxLevel) return null;
+  return EQUIPMENT_TEMPERING.costs[item.rarity]?.[nextLevel - 1] || null;
+}
+
+// Stats are always derived from the immutable catalog package in item.stats;
+// a temper never rewrites or compounds that package.
+export function temperedEquipmentStats(item) {
+  const level = equipmentTemperingLevel(item);
+  const stats = item?.stats && typeof item.stats === "object" ? item.stats : {};
+  const multiplier = 1 + (level === null ? 0 : level) * EQUIPMENT_TEMPERING.bonusPerLevel;
+  return Object.fromEntries(Object.entries(stats).map(([key, value]) => {
+    const numeric = Number(value);
+    return [key, Number.isFinite(numeric) && numeric > 0 ? numeric * multiplier : value];
+  }));
+}
+
+function hasCatalogStats(item) {
+  const canonical = EQUIPMENT_CATALOG[item?.rarity]?.[item?.slot];
+  const stats = item?.stats;
+  if (!canonical || !stats || typeof stats !== "object" || Array.isArray(stats)) return false;
+  const expectedKeys = Object.keys(canonical).sort();
+  const actualKeys = Object.keys(stats).sort();
+  return expectedKeys.length === actualKeys.length &&
+    expectedKeys.every((key, index) => key === actualKeys[index] && Number(stats[key]) === canonical[key]);
+}
+
+export function isValidEquipmentItem(item) {
+  if (!item || typeof item.id !== "string" || !item.id || equipmentTemperingLevel(item) === null) return false;
+  if (hasCatalogStats(item)) return true;
+  // Keep pre-catalog saved items equipable; without a known rarity they cannot be tempered.
+  return !item.rarity && EQUIPMENT_SLOTS.includes(item.slot) && item.stats &&
+    typeof item.stats === "object" && !Array.isArray(item.stats) &&
+    Object.values(item.stats).every((value) => Number.isFinite(Number(value)));
+}
+
+export function addEquipmentReward(state, item) {
+  if (!state || !Array.isArray(state.vault) || !isValidEquipmentItem(item)) return false;
+  const ownedIds = new Set(state.vault.map((entry) => entry?.id).filter(Boolean));
+  for (const hero of [...(state.heroes || []), ...(state.bench || [])]) {
+    for (const entry of Object.values(hero?.equipment || {})) if (entry?.id) ownedIds.add(entry.id);
+  }
+  if (ownedIds.has(item.id)) return false;
+  state.vault.push(item);
+  return true;
+}
+
+function locateOwnedEquipment(state, itemId) {
+  const matches = [];
+  (state.vault || []).forEach((item, index) => {
+    if (item?.id === itemId) matches.push({ item, owner: state.vault, key: index });
+  });
+  for (const roster of [state.heroes || [], state.bench || []]) {
+    for (const hero of roster) {
+      for (const [slot, item] of Object.entries(hero?.equipment || {})) {
+        if (item?.id === itemId) matches.push({ item, owner: hero.equipment, key: slot });
+      }
+    }
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function temperEquipment(state, itemId) {
+  if (!state || typeof itemId !== "string" || !itemId) return false;
+  const entry = locateOwnedEquipment(state, itemId);
+  if (!entry || !hasCatalogStats(entry.item)) return false;
+  const level = equipmentTemperingLevel(entry.item);
+  const cost = equipmentTemperingCost(entry.item);
+  if (level === null || !cost || !Number.isFinite(Number(state.gold)) ||
+      !Number.isFinite(Number(state.metal)) || Number(state.gold) < cost.gold || Number(state.metal) < cost.metal) return false;
+  state.gold -= cost.gold;
+  state.metal -= cost.metal;
+  entry.item.temperingLevel = level + 1;
+  return true;
+}
+
 const SLOT_NAMES = {
   Helm: ["Neon Helm", "Void Helm", "Crown of the Keep"],
   Chest: ["Neon Cuirass", "Void Chest", "Demonplate"],
@@ -181,7 +271,8 @@ export function aggregateEquipmentStats(equipment) {
 
   for (const item of Object.values(equipment || {})) {
     if (!item?.stats) continue;
-    for (const key of Object.keys(total)) total[key] += Number(item.stats[key] || 0);
+    const stats = temperedEquipmentStats(item);
+    for (const key of Object.keys(total)) total[key] += Number(stats[key] || 0);
   }
 
   return total;
@@ -325,20 +416,18 @@ export function formatEquipmentStats(stats = {}) {
 
 export function secondaryTypeMatchesHero(hero, item) {
   if (!hero || item?.slot !== "SecondaryWeapon") return true;
-  // Classless heroes have no class-bound secondary identity. Generic catalog
-  // stats remain in force; identity-specific modifiers are not applied.
-  if (!hero.cls && hero.combat) return true;
-  // Legacy secondary items created before identity metadata remain equipable.
-  if (!item.secondaryType) return true;
-  return CLASS_SECONDARY_TYPE[hero.cls] === item.secondaryType;
+
+  // secondaryType describes the item variant, not a hero eligibility rule.
+  return true;
+
 }
 
-export function equipItem(state, heroIndex, itemId, targetSlot = null) {
-  const hero = state.heroes?.[heroIndex];
+export function equipItemToHero(state, hero, itemId, targetSlot = null) {
   const itemIndex = (state.vault || []).findIndex((item) => item.id === itemId);
   if (!hero || itemIndex < 0) return false;
 
   const item = state.vault[itemIndex];
+  if (!isValidEquipmentItem(item)) return false;
   const slot = targetSlot || item.slot;
   if (!EQUIPMENT_SLOTS.includes(slot)) return false;
   if (!secondaryTypeMatchesHero(hero, item)) return false;
@@ -357,13 +446,20 @@ export function equipItem(state, heroIndex, itemId, targetSlot = null) {
   return true;
 }
 
-export function unequipItem(state, heroIndex, slot) {
-  const hero = state.heroes?.[heroIndex];
+export function equipItem(state, heroIndex, itemId, targetSlot = null) {
+  return equipItemToHero(state, state.heroes?.[heroIndex], itemId, targetSlot);
+}
+
+export function unequipItemFromHero(state, hero, slot) {
   if (!hero?.equipment?.[slot]) return false;
   state.vault = state.vault || [];
   state.vault.push(hero.equipment[slot]);
   delete hero.equipment[slot];
   return true;
+}
+
+export function unequipItem(state, heroIndex, slot) {
+  return unequipItemFromHero(state, state.heroes?.[heroIndex], slot);
 }
 
 export function sellItem(state, itemId) {
@@ -383,13 +479,17 @@ export function destroyItem(state, itemId) {
 
 export function buyShoppeItem(state, index) {
   const item = state.shoppe?.inventory?.[index];
-  if (!item) return false;
+  if (!item || !isValidEquipmentItem(item)) return false;
   const price = Number(item.buyPrice || 0);
   if (state.gold < price) return false;
 
   state.gold -= price;
   state.vault = state.vault || [];
-  state.vault.push({ ...item, id: randomId("shop") });
+  const boughtItem = { ...item, id: randomId("shop") };
+  if (!addEquipmentReward(state, boughtItem)) {
+    state.gold += price;
+    return false;
+  }
   state.shoppe.inventory.splice(index, 1);
   return true;
 }

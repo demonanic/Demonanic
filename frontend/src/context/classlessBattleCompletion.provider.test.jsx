@@ -96,10 +96,10 @@ describe("classless battle completion through GameProvider persistence", () => {
   });
 
   test.each([
-    ["victory", true, 214, 29, 165, 2, 36],
-    ["defeat", false, 0, 12, 125, 1, 19],
-  ])("applies %s through the production completion boundary and reloads the saved profile", async (_label, victory, hp, xp, gold, expectedWave, expectedXp) => {
-    const input = fixture({ victory, hp, xp, gold });
+    ["victory", true, 214, 257, 29, 165, 2, 36],
+    ["defeat", false, 0, 0, 12, 125, 1, 19],
+  ])("applies %s through the production completion boundary and reloads the saved profile", async (_label, victory, battleHp, expectedHp, xp, gold, expectedWave, expectedXp) => {
+    const input = fixture({ victory, hp: battleHp, xp, gold });
     expect(normalizeState(input.state).heroes[0].combat.hp).toBe(300);
     mockRemoteState = input.state;
     await mount(input);
@@ -120,14 +120,14 @@ describe("classless battle completion through GameProvider persistence", () => {
 
     const loaded = container.querySelector('[data-testid="completion-profile"]');
     const hero = mockRemoteState.heroes[0];
-    expect(loaded.dataset.hp).toBe(String(hp));
+    expect(loaded.dataset.hp).toBe(String(expectedHp));
     expect(loaded.dataset.xp).toBe(String(expectedXp));
     expect(loaded.dataset.wave).toBe(String(expectedWave));
     expect(loaded.dataset.gold).toBe(String(gold));
     expect(hero.identity).toEqual(input.state.heroes[0].identity);
     expect(hero.appearance).toEqual(input.state.heroes[0].appearance);
     expect(hero.combat).toMatchObject({
-      hp,
+      hp: expectedHp,
       maxHp: 300,
       stats: { attack: 10, defense: 10, agility: 10, intelligence: 10 },
       basicAttack: input.state.heroes[0].combat.basicAttack,

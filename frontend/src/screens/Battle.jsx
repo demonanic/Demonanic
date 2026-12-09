@@ -583,12 +583,22 @@ export default function Battle() {
       : engineRef.current?.getMageSpellTargets(actionTargeting.heroIndex, actionTargeting.id) || []
     : [];
 
+  const scoutLaneCounts = Array.from({ length: C.BARRICADE.positions }, () => ({ ground: 0, flying: 0 }));
+  if (phase === "scout") {
+    for (const enemy of engineRef.current?.spawnQueue || []) {
+      const lane = enemy._scoutLane;
+      if (!Number.isInteger(lane) || !scoutLaneCounts[lane]) continue;
+      scoutLaneCounts[lane][enemy.floats ? "flying" : "ground"] += 1;
+    }
+  }
+
   return (
     <div className={`relative flex h-full w-full flex-col ${phase === "combat" ? "pb-[calc(8.5rem+env(safe-area-inset-bottom))]" : ""}`}>
       {/* top enemy HUD */}
       <div className="p-2 flex items-center gap-2 text-xs font-mono-g border-b border-white/10" data-testid="enemy-hud">
         <Skull size={16} className="text-rose-500" />
         <span className="text-rose-400">WAVE {waveNum.current}</span>
+        <span className="text-cyan-300/80">{C.campaignChapterForWave(waveNum.current).title}</span>
         {hud && <>
           <span className="text-slate-400">KILLED <b className="text-green-400">{hud.killed}</b></span>
           <span className="text-slate-400">LEFT <b className="text-yellow-300">{hud.remaining}</b>/{hud.total}</span>
@@ -688,7 +698,15 @@ export default function Battle() {
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm" data-testid="scout-countdown">
             <div className="font-mono-g text-cyan-400 text-xs tracking-[0.35em] mb-2 animate-pulse-glow">ENEMY SCOUTS PROBING DEFENSES</div>
             <div className="font-display font-black text-8xl text-fuchsia-500 text-glow-magenta">{count}</div>
-            <div className="font-mono-g text-slate-400 text-xs mt-2">Wave {waveNum.current} incoming...</div>
+            <div className="font-mono-g text-slate-200 text-xs mt-2">{C.campaignChapterForWave(waveNum.current).title}</div>
+            <div className="font-mono-g text-slate-400 text-[10px] mt-1">Wave {waveNum.current} incoming...</div>
+            <div className="mt-4 grid grid-cols-5 gap-1" aria-label="Predicted enemy lanes" data-testid="scout-lane-preview">
+              {scoutLaneCounts.map((lanes, lane) => (
+                <div key={lane} className="rounded border border-cyan-300/25 bg-black/60 px-1.5 py-1 text-center font-mono-g text-[8px] text-cyan-100">
+                  L{lane + 1}<br />{lanes.ground}G · {lanes.flying}F
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
