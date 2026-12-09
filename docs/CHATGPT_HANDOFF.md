@@ -2225,3 +2225,25 @@ Current branch is `review/mobile-working-copy`, HEAD remains `42a6f78e1e86779571
 - Remaining limitation: one bounded burst can still create the documented two Wave 5 Skeleton adds (three Necromancer adds / two Matriarch adds on their milestone waves). This preserves each boss's existing summon mechanic while removing its unbounded repeat schedule. Gameplay was verified through focused deterministic Engine tests, not a manual Android device battle.
 
 The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
+
+## FULL AUTO combat and classless build management — 2026-12-09
+
+### Implemented behavior
+
+- Added a distinct persisted `autonomy.mode` FULL AUTO mode in the tactical controls. Existing AUTO remains combat-only; MANUAL remains player-directed. Selecting AUTO or MANUAL exits FULL AUTO.
+- FULL AUTO heroes automatically use available active abilities and equipped spells in combat. Ability use is prioritized by readiness and basic tactical conditions: healing/support abilities wait for injured allies; defensive effects wait for danger; targeted attacks require valid targets. Area spells choose a valid point covering the largest number of enemies. Spell automation applies to classless heroes with equipped spells and legacy Mages; other legacy classes do not receive spell casts.
+- When enabled, classless heroes immediately spend saved AP/SP and refresh their current Engine combat profile. At battle completion, any newly earned AP/SP is also spent before the updated profile is saved. AP purchases use only nodes with registered runtime effect handlers and obey the existing catalog gates/caps. SP is directed by build focus.
+- Each classless hero saves a deterministic specialization focus: stat allocation or spell loadout determines Warden, Shadowcraft, Precision, Vanguard, or Tactics; otherwise stable hero identity selects a focus. Tactics favors Intelligence for equipped spellbooks. This is a descriptive build specialization, not a class or an eligibility rule. Unsupported nodes remain unpurchased.
+
+### Files and validation
+
+- Changed `frontend/src/screens/Battle.jsx`, `frontend/src/components/TacticalMenu.jsx`, `frontend/src/game/engine.js`, `frontend/src/game/classlessBattleResults.js`; added `frontend/src/game/classlessAutoPilot.js`; updated/added focused tests in `TacticalMenu.test.jsx`, `engine.classless.test.js`, `classlessBattleResults.test.js`, and `classlessAutoPilot.test.js`.
+- From `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent --runTestsByPath src/game/classlessAutoPilot.test.js src/game/classlessBattleResults.test.js src/game/engine.classless.test.js src/game/engine.targeting.test.js src/components/TacticalMenu.test.jsx src/screens/Battle.tactical-flow.test.jsx` — **PASS**, 6 suites / 106 tests.
+- From `frontend/`: `npm run build` — **PASS**, optimized production frontend compiled; JS gzip 234.3 kB, CSS gzip 14.16 kB. Existing Node `fs.F_OK` deprecation warning appeared.
+- `git diff --check` — **PASS** before final commit. No full frontend suite, Android package, device playtest, or deployment was run.
+
+### Known limits and next step
+
+- Automatic AP/SP spending currently applies to classless heroes; legacy class progression is left unchanged. Focused tests validate existing AP/SP allocation and battle completion, but no manual UI/device playtest has been run.
+- Ability policy is the first general heuristic pass and may use several ready abilities quickly; gather battle observations before tuning priorities/cooldown thresholds. Automatic targeting of area spells uses enemy density and no player-specific threat preference. The UI shows the saved build focus.
+- Gameplay/test commit `91c30f4` (`Add full-auto combat and classless progression`) is committed separately from this handoff. The separate handoff-only commit and remote publication verification will be recorded after completion. The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
