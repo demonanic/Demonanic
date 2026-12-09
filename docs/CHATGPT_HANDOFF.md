@@ -2129,5 +2129,5 @@ Current branch is `review/mobile-working-copy`, HEAD remains `42a6f78e1e86779571
 
 ### Publication record
 
-- Reconciled base is `48d5a53` on the existing `review/mobile-working-copy` branch. Gameplay/progression changes were committed separately as `3f0dd88` (`Complete classless progression integration`, 53 files). This documentation-only update is the next separate commit. The expected push is a normal fast-forward of only these two local commits after checking exact ahead/behind counts and commit contents. Record the resulting handoff commit and verify the remote tip after pushing; do not claim publication until the push and remote verification succeed.
+- Reconciled base is `48d5a53` on the existing `review/mobile-working-copy` branch. Gameplay/progression changes were committed separately as `3f0dd88` (`Complete classless progression integration`, 53 files). The documentation-only commit `f03b540baea262582e7d1beeb61ab4ceefee8e02` was pushed after the gameplay commit. `git ls-remote origin refs/heads/review/mobile-working-copy` verified that exact remote tip. This handoff update records publication verification; its commit SHA will be reported in the final response.
 - The exact phrase `work done` means ChatGPT should retrieve the latest **published** handoff, review it, and report back.
