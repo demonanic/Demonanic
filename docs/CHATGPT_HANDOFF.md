@@ -66,6 +66,26 @@ This slice consumes a progression value with `level`, available `ap`, and `owned
 
 The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
+## Classless hero auto-target responsiveness — 2026-12-09
+
+### Findings and change
+
+- The prior latest gameplay task addressed unbounded boss reinforcement spawning; it did not upgrade hero idle/auto battle targeting.
+- Classless auto heroes previously retained any still-valid current target, even when another in-range enemy became substantially closer or advanced much nearer to the keep. Target switching now reassesses the in-range set each selection: a target switches when another is at least 25% closer, or when a different in-range enemy has advanced more than 80 world units beyond the current target toward the keep. Otherwise the current target remains selected to avoid small-distance target jitter. Invalid/dead/out-of-range targets are still reacquired by nearest distance and stable active order.
+- No attack cadence, movement speed, manual command, ability behavior, or legacy class target policy changed.
+
+### Files and verification
+
+- Changed `frontend/src/game/engine.js` and `frontend/src/game/engine.classless.test.js`.
+- From `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent --runTestsByPath src/game/engine.classless.test.js` — **PASS**, 1 suite / 39 tests. Coverage includes closer-target response, urgent advancing threat response, and target stability for small distance changes. The first run exposed a test expectation conflict and an urgency-selection edge case; both were corrected before the passing run.
+- `git diff --check` — **PASS**. Final review confirmed only the two listed gameplay files and this handoff are modified; current branch `review/mobile-working-copy` was synchronized with its remote before publication.
+- No full frontend suite, build, Android package, device playtest, or deployment was run.
+
+### Status and next step
+
+- This is a focused target selection improvement. It does not establish overall battle balance or device responsiveness; next useful validation is a manual battle on Android with multiple enemy lanes and a breached threat.
+- Implementation was committed separately as `cfbb278` (`Improve classless hero target responsiveness`). The handoff-only commit and remote publication verification will be recorded after completion. The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
+
 ## Current owner-approved direction — fresh classless rebuild
 
 The project owner has changed the priority: preserving the old class-based gameplay architecture and existing hero progression is no longer a primary release requirement. Rebuild gameplay around `docs/design/DEMONANIC_PERK_ABILITY_DESIGN_BIBLE_v1.0.md`, the sole authority for perk and ability behavior. New heroes are unclassified and use the bible's shared baseline and Shared Strike. Replace class-based progression and combat assumptions with its universal perk architecture, damage pipeline, caps, combat rules, canonical IDs, prerequisites, signatures, and phase gates. Use fresh disposable test profiles for gameplay validation.
