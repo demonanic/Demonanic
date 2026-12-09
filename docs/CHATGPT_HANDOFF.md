@@ -79,11 +79,13 @@ The exact phrase `work done` means ChatGPT should retrieve the latest published 
 - Changed `frontend/src/game/engine.js` and `frontend/src/game/engine.classless.test.js`.
 - From `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent --runTestsByPath src/game/engine.classless.test.js src/game/engine.targeting.test.js` — **PASS**, 2 suites / 53 tests. Coverage includes movement toward a nearby out-of-range threat, stopping within weapon range, attack acquisition, and legacy targeting behavior.
 - The first focused run exposed two expected fixture assumptions that encoded passive classless movement; those expectations were updated to the newly intended auto-approach behavior. The final run passed.
-- `git diff --check`, commit IDs, final status, and publication status will be recorded after final review. No full frontend suite, build, Android package, device playtest, or deployment was run.
+- `git diff --check` — **PASS**. No full frontend suite, build, Android package, device playtest, or deployment was run.
 
 ### Remaining limitation
 
 - This improves response to nearby threats but does not add automatic use of Shared Strike or other active abilities. The design bible defines their combat effects but does not prescribe an automatic ability-use policy; this change does not invent one. Manual Android battle validation is still outstanding.
+
+- Implementation/test commit `4df2a51` (`Make classless auto heroes engage nearby threats`) and handoff-only commit `8d0559e` (`Record classless auto-approach behavior`) were created separately. Both are pending publication verification; the exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
 The exact phrase `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back.
 
