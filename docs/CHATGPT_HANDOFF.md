@@ -2051,3 +2051,83 @@ The following are encounter averages over repeated attempts in the 20 campaigns;
 - Regression command: `env LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib CI=true npm test -- --watchAll=false --runInBand --cacheDirectory=/tmp/demonanic-controlled-survival-7bf7151/.jest-cache --runTestsByPath src/game/engine.classless.test.js src/game/logic.wave-composition.test.js src/game/logic.classlessHero.test.js` — PASS, 3 suites / 52 tests. `git diff --check` — PASS after this handoff update.
 - The temporary harness and temporary dependency/cache artifacts were removed. This is a documentation-only update; no gameplay/configuration source changed. The primary checkout remains untouched. Published to `origin/review/mobile-working-copy` after verifying the remote base and staged file set; the resulting publication SHA is reported in the completion message.
 - Recommended next step: instrument barricade lane routing and wave-5 target/damage/ammunition events in another isolated experiment. Current evidence does not support changing tower scaling; continue diagnosis before proposing any balance adjustment. The exact phrase “work done” means ChatGPT should retrieve the latest published handoff, review evidence, and report back.
+
+## Complete classless gameplay conversion — 2026-12-08
+
+### Verified implementation
+
+- Profile normalization now migrates saved hero records with `cls`, `class`, or legacy `key` values into the shared `identity` / `appearance` / `combat` / `progression` model. It recognizes the old Warrior→Knight, Rogue→Rouge, and Ranger→Archer aliases. Stable hero ID and name, level, XP, AP/SP, base attributes, current/max HP, equipment, perks, cooldowns, spell data, affinity, and other carried state are preserved. The full source record is retained under `legacyClassRecord`; the live hero has no root `cls` eligibility field, so repeat loads do not migrate it again. Legacy classless historical records and unknown class labels also normalize safely. Existing input objects are not mutated.
+- Legacy HP and attack are translated into the shared combat record using the existing equipped-item stat totals and saved perk HP modifier. HP bonuses and perk bonuses remain derived once from their original data. Legacy Mage starting spells are copied into that hero's personal spellbook/loadout so the migration does not remove spells the old model supplied at battle start.
+- New roster setup and recruitment create the shared classless model. Recruitment ignores any old class argument and always uses the current classless recruitment cost/scaling. The old `createHero(classKey)` and optional `createNewState(classKeys)` functions remain as compatibility/test-fixture constructors; the playable new-profile, roster setup, and Tavern paths do not use them, and loaded class-shaped records are migrated before play.
+- Any hero may enter the spell status/casting path. Classless combat uses only that hero's learned and equipped personal spells; the existing affinity, Intelligence, spell capacity, level, mana, cooldown, and facility rules remain active. The old Mage-only gate was removed. Legacy class-shaped Engine fixtures are also no longer blocked from spell status/casting by Mage identity.
+- Any hero can equip any valid compatible-slot weapon/armor/accessory. `secondaryType` is now item-variant metadata and never an eligibility restriction. The Armory describes that distinction and displays the equipped secondary item's type.
+- The classless skill UI exposes the historical PRK tree universally alongside the existing classless progression tree. Existing parent-node and AP requirements remain; old perk IDs and readable legacy labels normalize into the shared tree. Production Engine stat derivation now applies existing perk effects for max HP, Attack cadence, Defense, dodge, damage reduction, movement, range, ability damage/cooldowns, healing/barriers, low-HP damage, cleave, and multi-target strikes. Historical abilities are exposed to classless heroes through their existing prerequisite nodes and execute through the Engine's neutral classless damage path. No new ability definitions or stat formulas were introduced.
+- Hero Intelligence remains neutral to basic weapon damage and contributes through existing spell damage and Library requirements. Endurance remains a classless stat; it is visible/trainable in the Academy and continues to scale the approved wave-clear recovery behavior.
+- Enemy wave counter-weighting and Warlock targeting now follow actual spell ownership/Arcana progression, not Mage identity. The tactical UI uses generic “Hero Spells” wording. Profile and Tavern interfaces no longer require or display a class selection.
+- Successful-wave completion now stops a duplicate application against an already advanced wave, preventing repeated recovery from the same completion payload.
+
+### Tests and build
+
+- Focused regression command: `CI=true npm test -- --watchAll=false --runInBand --silent src/game/classlessPersistence.test.js src/game/logic.classlessHero.test.js src/game/engine.abilities.test.js src/game/classlessEquipmentIntegration.test.js src/context/GameProvider.test.jsx src/game/libraryResearch.test.js` — **PASS**, 6 suites / 84 tests at that checkpoint.
+- Final complete frontend command: `CI=true npm test -- --watchAll=false --runInBand --silent` from `frontend/` — **PASS**, 52 suites / 432 tests / 0 snapshots. This includes existing 100-wave progression and seeded recovery/recruitment simulations; this task did not perform a new balance experiment.
+- Final optimized build: `npm run build` from `frontend/` — **PASS**, 229.65 kB JS gzip and 14.13 kB CSS gzip. Existing Node `fs.F_OK` deprecation warning appeared.
+- `git diff --check` — **PASS** after the final handoff append.
+- No Android package, install, device playtest, deployment, or remote publication was performed for this task.
+
+### Changed files for this task
+
+- `frontend/src/context/GameProvider.jsx`
+- `frontend/src/game/logic.js`
+- `frontend/src/game/equipment.js`
+- `frontend/src/game/perks.js`
+- `frontend/src/game/classlessCombatEffects.js`
+- `frontend/src/game/engine.js`
+- `frontend/src/game/battleCompletion.js`
+- `frontend/src/components/CastleBuildings.jsx`
+- `frontend/src/components/PerkTree.jsx`
+- `frontend/src/screens/Armory.jsx`
+- `frontend/src/screens/Profile.jsx`
+- `frontend/src/screens/Roster.jsx`
+- `frontend/src/context/GameProvider.test.jsx`
+- `frontend/src/context/classlessBattleCompletion.provider.test.jsx`
+- `frontend/src/game/classlessPersistence.test.js`
+- `frontend/src/game/classlessEquipmentIntegration.test.js`
+- `frontend/src/game/engine.abilities.test.js`
+- `frontend/src/game/engine.classless.test.js`
+- `frontend/src/game/engine.vfx-render.test.js`
+- `frontend/src/game/heroWeapon.test.js`
+- `frontend/src/game/logic.classlessHero.test.js`
+- `frontend/src/game/logic.wave-composition.test.js`
+- `frontend/src/components/TacticalMenu.test.jsx`
+- `frontend/src/screens/Battle.tactical-flow.test.jsx`
+- `frontend/src/game/fullProgressionSimulation.test.js`
+
+These are task edits layered onto the pre-existing local work recorded at the start of this assignment; other pre-existing modifications and untracked files remain in the working tree.
+
+### Remaining limitations and next step
+
+- Existing equipment definitions do not provide stat-threshold eligibility metadata. Gear therefore validates item integrity and slot compatibility; no unsupported Attack/Defense/Agility/Intelligence thresholds were invented.
+- Legacy class constructors and class-shaped combat helpers remain for save compatibility and test fixtures, but no normal playable onboarding, recruitment, spell, equipment, skill-tree, or roster eligibility path selects a class. The profile migration is the boundary that prevents old saved class records from reaching those gameplay paths.
+- Recommended next milestone: manually play through an upgraded legacy save and a fresh save, covering a trained Endurance hero, universal PRK unlocks, spell discovery/equipment/casting, secondary-weapon replacement, Academy/library busy status, and battle recovery after reload.
+
+Current branch is `review/mobile-working-copy`, HEAD remains `42a6f78e1e867795711f2e83d3fa70d6c56f2676`, and the branch remains 40 commits behind its remote. Changes and this handoff section are local only; nothing was staged, committed, pushed, merged, rebased, reconciled, reset, cleaned, or deployed. `work done` means ChatGPT should retrieve the latest published handoff, review it, and report back; this update has not been published.
+
+## Publication authorization and remote reconciliation — 2026-12-08
+
+### Repository update
+
+- The owner authorized publishing local repository work and then explicitly authorized reconciling the previously divergent current branch. Fetched `origin/review/mobile-working-copy`; verified local `42a6f78e1e867795711f2e83d3fa70d6c56f2676` was an ancestor and the remote had 40 commits not present locally. Preserved the complete tracked and untracked worktree in a named Git stash, fast-forwarded to remote `48d5a53`, then restored the worktree. No rebase, force-push, reset, cleanup, deployment, or branch switch was used.
+- Resolved overlapping edits in the handoff, CastleBuildings, GameProvider, classless combat effects, Engine, equipment, game logic, Armory, and Preparation. Retained the remote history and local classless/progression implementation. Added backward compatibility for pre-catalog saved equipment with valid slot/stat data; it remains non-temperable without an approved rarity. Kept classless Academy training counts under progression and repaired missing imports. The original stash remains as an additional recovery copy.
+
+### Validation after reconciliation
+
+- From `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent` — initial combined-tree run: **52 suites passed, 4 failed; 450 tests passed, 13 failed (463 total)**. Failures identified four merge seams: missing classless max-HP helper import / new Endurance field expectation, classless Academy and legacy equipment compatibility, onboarding route/save test support, and a classless Armory test's outdated action label.
+- After fixes, from `frontend/`: `CI=true npm test -- --watchAll=false --runInBand --silent src/game/engine.classless.test.js src/game/logic.classlessScreens.test.js src/screens/onboarding.profile-flow.integration.test.jsx src/screens/Armory.classless.test.jsx` — **PASS, 4 suites / 59 tests**. This targeted rerun covers every suite that failed in the initial full run. The other 52 suites passed in that full run.
+- From `frontend/`: `npm run build` — **PASS**, optimized production build compiled; JS gzip 231.76 kB, CSS 14.14 kB. Existing Node `fs.F_OK` deprecation warning appeared.
+- From repository root: `git diff --check` — **PASS** after conflict resolution and before this section; rerun after this section before commit.
+- No Android package/install, device test, production service access, or deployment was performed.
+
+### Publication record
+
+- Reconciled base is `48d5a53` on the existing `review/mobile-working-copy` branch. Gameplay/progression changes were committed separately as `3f0dd88` (`Complete classless progression integration`, 53 files). This documentation-only update is the next separate commit. The expected push is a normal fast-forward of only these two local commits after checking exact ahead/behind counts and commit contents. Record the resulting handoff commit and verify the remote tip after pushing; do not claim publication until the push and remote verification succeed.
+- The exact phrase `work done` means ChatGPT should retrieve the latest **published** handoff, review it, and report back.
