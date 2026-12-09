@@ -23,7 +23,7 @@ export default function LibraryResearch({ state, mutate }) {
   const spellCapacity = mageSpellbookCapacity(hero);
   const randomPoolSize = hero ? randomDiscoveryPool(state, hero).length : 0;
   const randomAlternatives = hero ? randomDiscoveryAlternatives(state, hero) : { eligible: [], intelligenceLocked: [], affinityLocked: [] };
-  const chance = librarySuccessChance(state, hero ? intelligence : 10);
+  const chance = hero ? librarySuccessChance(state, intelligence) : null;
   const ready = library.unlocked !== false && Number(library.hp) > 0;
   const researchProgress = order ? Math.max(0, Math.min(1, 1 - order.remainingSeconds / Math.max(1, order.durationSeconds))) : 0;
 
@@ -57,7 +57,7 @@ export default function LibraryResearch({ state, mutate }) {
       <div className="flex items-center justify-between gap-2">
         <div><div className="font-display font-bold text-lg text-fuchsia-100"><BookOpen size={16} className="inline mr-1" /> SPELL RESEARCH</div>
           <p className="font-mono-g text-[10px] text-slate-400">Discover blueprints, then choose research time to set the spell's strength.</p></div>
-        <div className="text-right"><div className="font-mono-g text-[9px] text-slate-400">SUCCESS CHANCE</div><div className="font-display font-bold text-xl text-fuchsia-200">{Math.round(chance)}%</div></div>
+        <div className="text-right"><div className="font-mono-g text-[9px] text-slate-400">SUCCESS CHANCE</div><div className="font-display font-bold text-xl text-fuchsia-200">{chance == null ? "—" : `${Math.round(chance)}%`}</div></div>
       </div>
       {!ready && <p className="mt-2 text-xs text-rose-300">Repair and unlock the Library to continue.</p>}
       {heroes.length === 0 ? <p className="mt-3 rounded border border-rose-400/30 p-2 text-xs text-rose-200">{order ? "Your assigned hero is busy researching. Another hero can begin when research finishes." : "No available hero can be assigned. Heroes in the Academy or Library are busy until recalled or research completes."}</p> : (
@@ -69,7 +69,7 @@ export default function LibraryResearch({ state, mutate }) {
           </label>
           {hero && <div className="mt-2 font-mono-g text-[10px] text-slate-300">
             <div>PRIMARY AFFINITY: <span className="text-fuchsia-200">{hero.primaryAffinity?.toUpperCase() || "UNSET"}</span>{hero.secondaryAffinity ? " · SECONDARY: " + hero.secondaryAffinity.toUpperCase() : ""}</div>
-            <div>INTELLIGENCE {intelligence} · SPELL SUCCESS {Math.round(chance)}%</div><div>PERSONAL SPELLBOOK: {occupiedSlots}/{spellCapacity} slots</div>
+            <div>INTELLIGENCE {intelligence} · SPELL SUCCESS {chance == null ? "—" : `${Math.round(chance)}%`}</div><div>PERSONAL SPELLBOOK: {occupiedSlots}/{spellCapacity} slots</div>
             <div className="text-slate-500">The selected hero occupies the Library during research and cannot join a battle until it finishes.</div>
           </div>}
         </div>

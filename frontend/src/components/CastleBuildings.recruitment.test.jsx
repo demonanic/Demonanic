@@ -11,7 +11,7 @@ jest.mock("@/components/ui-kit", () => ({
   SectionTitle: ({ children }) => <h2>{children}</h2>,
   StatBar: () => <div />,
 }), { virtual: true });
-jest.mock("@/components/KingdomMap", () => ({ __esModule: true, default: ({ onSelect }) => <><button onClick={() => onSelect("tavern")}>Open Tavern</button><button onClick={() => onSelect("academy")}>Open Academy</button></> }), { virtual: true });
+jest.mock("@/components/KingdomMap", () => ({ __esModule: true, default: ({ onSelect }) => <><button onClick={() => onSelect("tavern")}>Open Tavern</button><button onClick={() => onSelect("academy")}>Open Academy</button><button onClick={() => onSelect("library")}>Open Library</button></> }), { virtual: true });
 jest.mock("@/components/LibraryResearch", () => ({ __esModule: true, default: () => null }), { virtual: true });
 jest.mock("@/game/logic", () => jest.requireActual("../game/logic"), { virtual: true });
 jest.mock("@/game/config", () => jest.requireActual("../game/config"), { virtual: true });
@@ -79,5 +79,31 @@ describe("classless tavern recruitment", () => {
     act(() => container.querySelector('[data-testid="academy-eligible-academy-screen-hero"] button').click());
     expect(mockState.academyTraining[0].heroId).toBe("academy-screen-hero");
     expect(mockState.academyHeroes[0].identity.id).toBe("academy-screen-hero");
+  });
+
+  test("Library restoration shows exact resource shortages and repairs without resetting its progression", () => {
+    mockState.buildings = { library: { level: 3, hp: 0, maxHp: 1000, unlocked: true, activity: "Damaged" } };
+    mockState.gold = 175;
+    mockState.stone = 60;
+    mockState.libraryResearch = { blueprintId: "pending", mageId: "hero-1", remainingSeconds: 900, durationSeconds: 1800 };
+    mockState.libraryBlueprints = [{ id: "pending", mageId: "hero-1", name: "Pending" }];
+
+    act(() => root.render(<TestHarness />));
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "Open Library").click());
+
+    expect(container.querySelector('[data-testid="library-restoration-panel"]')?.textContent).toContain("200 GOLD / 100 STONE");
+    expect(container.querySelector('[data-testid="library-repair-shortage"]')?.textContent).toContain("Short by 25 Gold and 40 Stone");
+    expect(container.querySelector('[data-testid="library-repair"]').disabled).toBe(true);
+
+    mockState.gold = 200;
+    mockState.stone = 100;
+    act(() => root.render(<TestHarness />));
+    act(() => container.querySelector('[data-testid="library-repair"]').click());
+
+    expect(mockState.buildings.library).toMatchObject({ level: 3, hp: 1000, maxHp: 1000, unlocked: true, activity: "Repaired" });
+    expect(mockState.gold).toBe(0);
+    expect(mockState.stone).toBe(0);
+    expect(mockState.libraryResearch).toMatchObject({ blueprintId: "pending", mageId: "hero-1", remainingSeconds: 900 });
+    expect(mockState.libraryBlueprints).toEqual([{ id: "pending", mageId: "hero-1", name: "Pending" }]);
   });
 });

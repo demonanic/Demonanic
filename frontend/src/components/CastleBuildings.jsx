@@ -123,6 +123,16 @@ export default function CastleBuildings({ state, mutate }) {
             <div className="text-right"><div className="font-mono-g text-[10px]" style={{ color: status.color }}>{status.label}</div><div className="font-mono-g text-[9px] text-slate-500">{Math.round(current.hp)} / {current.maxHp} HP</div></div>
           </div>
           <div className="mt-2"><StatBar frac={current.hp / Math.max(1, current.maxHp)} color={status.color} height={5} /></div>
+          {building.id === "library" && missingHp > 0 && <div className="mt-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3" data-testid="library-restoration-panel">
+            <div className="font-display font-bold text-sm text-rose-200">RESTORE LIBRARY · {repairGold} GOLD / {repairStone} STONE</div>
+            <p className="mt-1 font-mono-g text-[10px] text-slate-300">Repair restores {Math.round(missingHp)} HP and preserves Library level, upgrades, and spell research.</p>
+            {(state.gold < repairGold || state.stone < repairStone) && <p className="mt-1 font-mono-g text-[10px] text-rose-200" data-testid="library-repair-shortage">
+              Short by {Math.max(0, repairGold - (Number(state.gold) || 0))} Gold and {Math.max(0, repairStone - (Number(state.stone) || 0))} Stone.
+            </p>}
+            <NeonButton color="red" className="w-full mt-2" data-testid="library-repair" disabled={state.gold < repairGold || state.stone < repairStone} onClick={repair}>
+              <Wrench size={12} className="mr-1" /> Repair Library · {repairGold}G / {repairStone}S
+            </NeonButton>
+          </div>}
 
           {building.id === "tavern" && <>
             <div className="mt-3 rounded-lg border border-pink-400/25 bg-pink-400/5 p-3" data-testid="tavern-morale-service">
@@ -366,14 +376,20 @@ export default function CastleBuildings({ state, mutate }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 mt-3">
-            <NeonButton color="red" className="!text-[10px]" disabled={missingHp <= 0 || state.gold < repairGold || state.stone < repairStone} onClick={repair}>
+          <div className="grid grid-cols-2 gap-2 mt-3" data-testid="building-repair-controls">
+            {building.id !== "library" && <NeonButton color="red" className="!text-[10px]" disabled={missingHp <= 0 || state.gold < repairGold || state.stone < repairStone} onClick={repair}>
               <Wrench size={12} className="mr-1" /> Repair ({repairGold}g / {repairStone}s)
-            </NeonButton>
+            </NeonButton>}
             <NeonButton color="yellow" className="!text-[10px]" disabled={state.gold < upgradeCostGold || state.stone < upgradeCostStone || !!(itemLocked(building.id, current))} onClick={upgrade}>
               Upgrade ({upgradeCostGold}g / {upgradeCostStone}s)
             </NeonButton>
           </div>
+          {missingHp > 0 && building.id !== "library" && <div className="mt-2 rounded border border-rose-400/20 bg-rose-400/5 p-2 font-mono-g text-[10px]" data-testid="building-repair-requirements">
+            <div className="text-slate-300">Restore to {Math.round(current.maxHp)} HP: {repairGold} Gold and {repairStone} Stone.</div>
+            {(state.gold < repairGold || state.stone < repairStone) && <div className="mt-1 text-rose-200">
+              Short by {Math.max(0, repairGold - (Number(state.gold) || 0))} Gold and {Math.max(0, repairStone - (Number(state.stone) || 0))} Stone.
+            </div>}
+          </div>}
         </div>
       </>}
     </section>

@@ -1,4 +1,4 @@
-import { createNewState, enrollAcademyHero, advanceAcademyTraining, swapHero, retireHero } from "./logic";
+import { createNewState, setClasslessSquad, enrollAcademyHero, advanceAcademyTraining, swapHero, retireHero } from "./logic";
 import { createHeroModel } from "./heroModel";
 import { normalizeState } from "../context/GameProvider";
 import {
@@ -29,6 +29,32 @@ test("custom discovery is assigned to a compatible mage and uses their Intellige
   expect(result.blueprint.element).toBe("fire");
   expect(state.gold).toBe(920);
   expect(state.stone).toBe(480);
+});
+
+test("classless heroes can use custom and random discovery with the selected hero's actual requirements", () => {
+  const state = createNewState();
+  setClasslessSquad(state);
+  state.heroes.push(createHeroModel({ id: "second-classless-hero", name: "Second Hero" }));
+  state.buildings = { library: { level: 1, hp: 1000, maxHp: 1000, unlocked: true } };
+  state.gold = 1000;
+  state.stone = 500;
+  const [first, second] = state.heroes;
+  first.primaryAffinity = "fire";
+  first.secondaryAffinity = null;
+  first.combat.stats.intelligence = 30;
+  second.primaryAffinity = "fire";
+  second.secondaryAffinity = null;
+  second.combat.stats.intelligence = 10;
+  expect([...state.heroes, ...state.bench].every((hero) => !hero.cls)).toBe(true);
+
+  const custom = createSpellBlueprint(state, { mageId: spellHeroId(first), mode: "custom", element: "fire", effect: "area", roll: () => 0 });
+  expect(custom.ok).toBe(true);
+  expect(custom.chance).toBe(librarySuccessChance(state, first.combat.stats.intelligence));
+
+  const random = createSpellBlueprint(state, { mageId: spellHeroId(second), mode: "random", roll: () => 0 });
+  expect(random.ok).toBe(true);
+  expect(random.blueprint.mageId).toBe(spellHeroId(second));
+  expect(random.chance).toBe(librarySuccessChance(state, second.combat.stats.intelligence));
 });
 
 test("incompatible affinity cannot discover a spell and does not charge resources", () => {
@@ -66,6 +92,22 @@ test("research removes its mage from the active squad and completion enters only
   expect(state.libraryBlueprints).toHaveLength(0);
   expect(state.libraryResearch).toBe(null);
   expect(state.libraryCompletionNotice.mageId).toBe(mage.id);
+});
+
+test("destroyed Library blocks discovery and pauses paid research without losing progress", () => {
+  const state = libraryState();
+  const hero = state.heroes[0];
+  const found = createSpellBlueprint(state, { mageId: hero.id, mode: "custom", element: "fire", effect: "intensity", roll: () => 0 });
+  expect(startSpellResearch(state, found.blueprint.id, 1).ok).toBe(true);
+  state.buildings.library.hp = 0;
+
+  expect(createSpellBlueprint(state, { mageId: state.heroes[0].id, mode: "random", roll: () => 0 })).toMatchObject({ ok: false, reason: "library" });
+  expect(advanceLibraryResearch(state, 600)).toBe(false);
+  expect(state.libraryResearch.remainingSeconds).toBe(3600);
+
+  state.buildings.library.hp = state.buildings.library.maxHp;
+  expect(advanceLibraryResearch(state, 600)).toBe(false);
+  expect(state.libraryResearch.remainingSeconds).toBe(3000);
 });
 
 test("completion can return the mage by replacing the lowest-level hero and sending that hero to roster", () => {
@@ -309,6 +351,7 @@ test("classless spellbooks and Library busy status survive profile normalization
   state.heroes = [hero];
   state.libraryBlueprints = [{ id: "pending", mageId: spellHeroId(hero), name: "Pending Spell" }];
   state.libraryResearch = { mageId: spellHeroId(hero), blueprintId: "pending", remainingSeconds: 900 };
+  state.buildings = { library: { level: 3, hp: 0, maxHp: 1200, unlocked: true, activity: "Damaged" } };
 
   const loaded = normalizeState(JSON.parse(JSON.stringify(state)));
   const loadedHero = loaded.bench.find((item) => spellHeroId(item) === spellHeroId(hero));
@@ -317,4 +360,6 @@ test("classless spellbooks and Library busy status survive profile normalization
   expect(loadedHero.equippedSpells).toEqual(hero.equippedSpells);
   expect(loadedHero.primaryAffinity).toBeTruthy();
   expect(heroIsBusy(loaded, spellHeroId(loadedHero))).toBe(true);
+  expect(loaded.buildings.library).toMatchObject({ level: 3, hp: 0, maxHp: 1200, unlocked: true });
+  expect(loaded.libraryResearch).toMatchObject({ blueprintId: "pending", remainingSeconds: 900 });
 });
