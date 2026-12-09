@@ -2543,10 +2543,10 @@ export class Engine {
   // targeting tactics driven by the hero's attack configuration
   _selectTarget(h) {
     if (h.classless) {
-      if (this._isValidClasslessTarget(h, h.currentTarget)) return h.currentTarget;
-      h.currentTarget = null;
+      const current = this._isValidClasslessTarget(h, h.currentTarget) ? h.currentTarget : null;
       let nearest = null;
       let nearestDistance = Infinity;
+      let furthestAdvanced = null;
       // Active order is the stable spawn order, so equal-distance ties are repeatable.
       for (const enemy of this.active) {
         if (!this._isValidClasslessTarget(h, enemy)) continue;
@@ -2555,9 +2555,15 @@ export class Engine {
           nearest = enemy;
           nearestDistance = distance;
         }
+        if (!furthestAdvanced || enemy.y > furthestAdvanced.y) furthestAdvanced = enemy;
       }
-      h.currentTarget = nearest;
-      return nearest;
+      // Keep a valid target to avoid oscillation, but promptly switch when a
+      // threat is materially closer or has advanced much nearer to the keep.
+      const currentDistance = current ? Math.hypot(current.x - h.x, current.y - h.y) : Infinity;
+      const urgentThreat = furthestAdvanced && current && furthestAdvanced !== current && furthestAdvanced.y > current.y + 80;
+      h.currentTarget = !current || (nearest && nearest !== current && nearestDistance < currentDistance * 0.75)
+        ? nearest : urgentThreat ? furthestAdvanced : current;
+      return h.currentTarget;
     }
     const cfg = h.ref.attackConfig || "";
     const melee = h.d.range < 130;

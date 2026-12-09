@@ -48,6 +48,26 @@ describe("bounded classless combat adapter", () => {
     random.mockRestore();
   });
 
+  test("classless auto targeting switches promptly to closer or urgent threats without jitter", () => {
+    const { engine, hero } = makeEngine();
+    const current = enemy("current", hero.x + 180, hero.y + 20);
+    const closer = enemy("closer", hero.x + 40, hero.y + 10);
+    engine.active = [current, closer];
+    hero.currentTarget = current;
+
+    expect(engine._selectTarget(hero)).toBe(closer);
+
+    const advancing = enemy("advancing", hero.x + 160, hero.y + 110);
+    engine.active = [current, advancing];
+    hero.currentTarget = current;
+    expect(engine._selectTarget(hero)).toBe(advancing);
+
+    const slightlyCloser = enemy("slightly closer", hero.x + 145, hero.y + 20);
+    engine.active = [current, slightlyCloser];
+    hero.currentTarget = current;
+    expect(engine._selectTarget(hero)).toBe(current);
+  });
+
   test("allocated Attack and Agility feed classless damage and evasion derivation", () => {
     const allocated = createHeroModel({ id: "allocated" });
     allocated.combat.stats.attack = 11;
@@ -362,7 +382,7 @@ describe("bounded classless combat adapter", () => {
 
     const closerLater = enemy("closer", hero.x + 10, hero.y);
     engine.active.unshift(closerLater);
-    expect(engine._selectTarget(hero)).toBe(firstSpawn);
+    expect(engine._selectTarget(hero)).toBe(closerLater);
 
     firstSpawn.hp = 0;
     expect(engine._selectTarget(hero)).toBe(closerLater);
